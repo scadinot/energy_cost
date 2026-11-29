@@ -119,7 +119,7 @@ La CI GitHub Actions (tests, validation HACS, Hassfest) tourne sous Linux avec P
 - [ROADMAP.md](ROADMAP.md)
 - [CHANGELOG.md](CHANGELOG.md)
 
-Le dépôt GitHub (documentation et suivi des anomalies) est à venir : les liens du manifeste ne seront valides qu'à sa création.
+Dépôt GitHub : <https://github.com/scadinot/energy_cost> (documentation et suivi des anomalies).
 
 ## Licence
 
