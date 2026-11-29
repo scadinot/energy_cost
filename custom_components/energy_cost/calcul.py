@@ -516,3 +516,113 @@ def calculer_jour(
         if abonnement_annuel is None
         else abonnement_annuel / jours_annee(jour.year),
     }
+
+
+def _additionner(valeurs: list[float | None]) -> float | None:
+    """Somme, inconnue si l'une des valeurs l'est."""
+    if any(v is None for v in valeurs):
+        return None
+    return sum(valeurs)
+
+
+def _jours_du_mois(annee: int, mois: int) -> int:
+    suivant = date(annee + (mois == 12), mois % 12 + 1, 1)
+    return (suivant - date(annee, mois, 1)).days
+
+
+def calculer_mois(
+    annee: int,
+    mois: int,
+    jours: list[dict],
+    aujourd_hui: date,
+    abonnement_annuel: float | None,
+) -> dict:
+    """Un mois jour par jour à partir des résultats de `calculer_jour`.
+
+    `jours` : les journées du mois, dans l'ordre, jusqu'à aujourd'hui compris
+    pour le mois en cours.
+    """
+    nb_jours = _jours_du_mois(annee, mois)
+    mois_en_cours = (aujourd_hui.year, aujourd_hui.month) == (annee, mois)
+
+    def en_cours(jour: dict) -> bool:
+        return jour["jusqu_a"] is not None or jour["date"] == aujourd_hui.isoformat()
+
+    complets = [j for j in jours if not en_cours(j)]
+    eur_complets = _additionner([j["maison"]["eur"] for j in complets])
+    projection = None
+    if mois_en_cours and complets and eur_complets is not None:
+        projection = eur_complets / len(complets) * nb_jours
+
+    # Totaux par période, dans l'ordre où elles apparaissent.
+    periodes: dict[str, dict] = {}
+    for jour in jours:
+        for p in jour["periodes"]:
+            cumul = periodes.setdefault(p["periode"], {"periode": p["periode"], "kwh": 0.0, "eur": 0.0})
+            cumul["kwh"] += p["kwh"]
+            cumul["eur"] = _additionner([cumul["eur"], p["eur"]])
+
+    # Totaux par appareil : sans mesure seulement s'il l'est tous les jours.
+    appareils: dict[str, dict] = {}
+    for jour in jours:
+        for a in jour["appareils"]:
+            cumul = appareils.setdefault(
+                a["id"],
+                {"id": a["id"], "nom": a["nom"], "kwh": None, "eur": None, "sans_mesure": True},
+            )
+            if a["sans_mesure"]:
+                continue
+            if cumul["sans_mesure"]:
+                cumul.update(kwh=0.0, eur=0.0, sans_mesure=False)
+            cumul["kwh"] += a["kwh"]
+            cumul["eur"] = _additionner([cumul["eur"], a["eur"]])
+    liste_app = sorted(
+        appareils.values(),
+        key=lambda a: (a["sans_mesure"], a["eur"] is None, -(a["eur"] or 0.0), -(a["kwh"] or 0.0)),
+    )
+
+    lignes = []
+    for jour in reversed(jours):
+        kwh, eur = jour["maison"]["kwh"], jour["maison"]["eur"]
+        lignes.append(
+            {
+                "date": jour["date"],
+                "kwh": kwh,
+                "eur": eur,
+                "prix_moyen": eur / kwh if eur is not None and kwh else None,
+                "couleur": jour["couleur"],
+                "ruban": [h["periode"] for h in jour["heures"]],
+                "sauts": bool(jour["sauts"]),
+                "en_cours": en_cours(jour),
+                "appareils": {
+                    a["id"]: {"kwh": a["kwh"], "eur": a["eur"]}
+                    for a in jour["appareils"]
+                    if not a["sans_mesure"]
+                },
+            }
+        )
+
+    return {
+        "annee": annee,
+        "mois": mois,
+        "total": {
+            "kwh": sum(j["maison"]["kwh"] for j in jours),
+            "eur": _additionner([j["maison"]["eur"] for j in jours]),
+        },
+        "projection": projection,
+        "jours_complets": len(complets),
+        "abonnement_mois": None
+        if abonnement_annuel is None
+        else abonnement_annuel * nb_jours / jours_annee(annee),
+        "periodes": list(periodes.values()),
+        "appareils": liste_app,
+        "non_mesure": {
+            "kwh": sum(j["non_mesure"]["kwh"] for j in jours),
+            "eur": _additionner([j["non_mesure"]["eur"] for j in jours]),
+        },
+        "hors_reseau": {
+            "kwh": sum(j["hors_reseau"]["kwh"] for j in jours),
+            "eur": _additionner([j["hors_reseau"]["eur"] for j in jours]),
+        },
+        "jours": lignes,
+    }
