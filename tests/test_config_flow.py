@@ -1,0 +1,232 @@
+"""Assistant de configuration, sous-entrées compteur / appareil, options."""
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.energy_cost.const import (
+    CONF_ABONNEMENT,
+    CONF_NOM,
+    CONF_PERIODE,
+    CONF_PLAFOND,
+    CONF_STAT_COUT,
+    CONF_STAT_ENERGIE,
+    DOMAIN,
+)
+
+ROUGE_HP = "sensor.tele_heures_pleines_jours_rouges"
+PISCINE = "sensor.shelly_em_3_channel_1_energy"
+LSI = "custom_components.energy_cost.config_flow.list_statistic_ids"
+
+
+def _stat(statistic_id: str, unit_class: str | None = "energy", has_sum: bool = True) -> dict:
+    return {
+        "statistic_id": statistic_id,
+        "has_sum": has_sum,
+        "unit_class": unit_class,
+        "statistics_unit_of_measurement": "kWh" if unit_class == "energy" else "EUR",
+        "source": "recorder",
+        "name": None,
+    }
+
+
+STATS = [
+    _stat(ROUGE_HP),
+    _stat(f"{ROUGE_HP}_cost", unit_class=None),
+    _stat("sensor.ryzen_energy"),
+    _stat(PISCINE),
+    _stat("sensor.temperature", unit_class="temperature", has_sum=False),
+]
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(recorder_mock, enable_custom_integrations):
+    """Le recorder doit être prêt avant `hass` : on l'installe en premier."""
+    yield
+
+
+@pytest.fixture(autouse=True)
+def statistiques():
+    with patch(LSI, return_value=STATS):
+        yield
+
+
+@pytest.fixture
+async def entree(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={},
+        options={},
+        unique_id=DOMAIN,
+        subentries_data=[
+            ConfigSubentryData(
+                data={
+                    CONF_STAT_ENERGIE: ROUGE_HP,
+                    CONF_STAT_COUT: f"{ROUGE_HP}_cost",
+                    CONF_PERIODE: "rouge_hp",
+                },
+                subentry_type="compteur",
+                title="Rouge HP",
+                unique_id=None,
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_creation_avec_compteurs_proposes(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    schema = result["data_schema"].schema
+    cle = next(iter(schema))
+    assert cle.default() == [ROUGE_HP]
+    options = schema[cle].config["options"]
+    assert [o["value"] for o in options] == [ROUGE_HP]
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"compteurs": [ROUGE_HP]}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "periodes"
+    # Période devinée d'après le nom de l'index.
+    cle = next(iter(result["data_schema"].schema))
+    assert cle.default() == "rouge_hp"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {ROUGE_HP: "rouge_hp"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Energy Cost"
+    entry = result["result"]
+    sous = list(entry.subentries.values())
+    assert len(sous) == 1
+    assert sous[0].subentry_type == "compteur"
+    assert sous[0].title == "Rouge HP"
+    assert dict(sous[0].data) == {
+        CONF_STAT_ENERGIE: ROUGE_HP,
+        CONF_STAT_COUT: f"{ROUGE_HP}_cost",
+        CONF_PERIODE: "rouge_hp",
+    }
+
+
+async def test_creation_sans_compteur_propose(hass: HomeAssistant) -> None:
+    with patch(LSI, return_value=[_stat("sensor.ryzen_energy")]):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].subentries == {}
+
+
+async def test_une_seule_entree(hass: HomeAssistant, entree) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "single_instance_allowed"
+
+
+async def _sous_flux(hass, entree, type_, donnees):
+    result = await hass.config_entries.subentries.async_init(
+        (entree.entry_id, type_), context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], donnees)
+
+
+async def test_ajout_appareil(hass: HomeAssistant, entree) -> None:
+    result = await _sous_flux(
+        hass, entree, "appareil", {CONF_NOM: "Piscine", CONF_STAT_ENERGIE: PISCINE}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    appareil = next(s for s in entree.subentries.values() if s.subentry_type == "appareil")
+    assert appareil.title == "Piscine"
+    assert dict(appareil.data) == {CONF_NOM: "Piscine", CONF_STAT_ENERGIE: PISCINE}
+
+
+async def test_appareil_en_double_refuse(hass: HomeAssistant, entree) -> None:
+    await _sous_flux(hass, entree, "appareil", {CONF_NOM: "Piscine", CONF_STAT_ENERGIE: PISCINE})
+    await hass.async_block_till_done()
+    result = await _sous_flux(
+        hass, entree, "appareil", {CONF_NOM: "Piscine 2", CONF_STAT_ENERGIE: PISCINE}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_ENERGIE: "deja_configure"}
+
+
+async def test_appareil_pas_energie_refuse(hass: HomeAssistant, entree) -> None:
+    result = await _sous_flux(
+        hass, entree, "appareil", {CONF_NOM: "Sonde", CONF_STAT_ENERGIE: "sensor.temperature"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_ENERGIE: "pas_energie"}
+
+
+async def test_ajout_compteur_cout_prerempli(hass: HomeAssistant, entree) -> None:
+    hass.config_entries.async_remove_subentry(entree, next(iter(entree.subentries)))
+    await hass.async_block_till_done()
+    result = await _sous_flux(
+        hass, entree, "compteur", {CONF_STAT_ENERGIE: ROUGE_HP, CONF_PERIODE: "rouge_hp"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    compteur = next(iter(entree.subentries.values()))
+    assert compteur.data[CONF_STAT_COUT] == f"{ROUGE_HP}_cost"
+    assert compteur.title == "Rouge HP"
+
+
+async def test_reconfigurer_compteur(hass: HomeAssistant, entree) -> None:
+    sous_id = next(iter(entree.subentries))
+    avant = entree.runtime_data
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {
+            CONF_STAT_ENERGIE: ROUGE_HP,
+            CONF_STAT_COUT: f"{ROUGE_HP}_cost",
+            CONF_PERIODE: "rouge_hc",
+        },
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entree.subentries[sous_id].data[CONF_PERIODE] == "rouge_hc"
+    assert entree.subentries[sous_id].title == "Rouge HC"
+    # Entrée rechargée : nouvelle configuration, cache vide.
+    assert entree.runtime_data is not avant
+    assert entree.runtime_data.compteurs[0].periode == "rouge_hc"
+
+
+async def test_options(hass: HomeAssistant, entree) -> None:
+    result = await hass.config_entries.options.async_init(entree.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_ABONNEMENT: 250.0, CONF_PLAFOND: 12.0}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entree.options == {CONF_ABONNEMENT: 250.0, CONF_PLAFOND: 12.0}
+    assert entree.runtime_data.abonnement_annuel == 250.0
+    assert entree.runtime_data.plafond == 12.0
+
+
+async def test_options_plafond_nul_refuse(hass: HomeAssistant, entree) -> None:
+    result = await hass.config_entries.options.async_init(entree.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_PLAFOND: 0}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_PLAFOND: "plafond_invalide"}

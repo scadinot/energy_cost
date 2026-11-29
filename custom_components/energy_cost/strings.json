@@ -1,0 +1,117 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "House meters",
+        "description": "These energy statistics have a matching cost statistic (`<id>_cost`). Each ticked line becomes a house meter. Appliances are added afterwards, one by one.",
+        "data": {
+          "compteurs": "Meters"
+        }
+      },
+      "periodes": {
+        "title": "Tariff period of each meter",
+        "description": "Choose the tariff period each index counts."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Energy Cost is already configured."
+    }
+  },
+  "config_subentries": {
+    "compteur": {
+      "entry_type": "House meter",
+      "initiate_flow": {
+        "user": "Add a house meter",
+        "reconfigure": "Edit the house meter"
+      },
+      "step": {
+        "user": {
+          "title": "House meter",
+          "description": "An energy index of the house, its cost statistic and its tariff period. Left empty, the cost is the `<index>_cost` statistic when it exists.",
+          "data": {
+            "stat_energie": "Energy statistic (kWh)",
+            "stat_cout": "Cost statistic (optional)",
+            "periode": "Tariff period"
+          }
+        },
+        "reconfigure": {
+          "title": "House meter",
+          "description": "An energy index of the house, its cost statistic and its tariff period.",
+          "data": {
+            "stat_energie": "Energy statistic (kWh)",
+            "stat_cout": "Cost statistic (optional)",
+            "periode": "Tariff period"
+          }
+        }
+      },
+      "error": {
+        "pas_energie": "This statistic is not an energy total (kWh with a sum)."
+      },
+      "abort": {
+        "reconfigure_successful": "The meter has been updated."
+      }
+    },
+    "appareil": {
+      "entry_type": "Appliance",
+      "initiate_flow": {
+        "user": "Add an appliance",
+        "reconfigure": "Edit the appliance"
+      },
+      "step": {
+        "user": {
+          "title": "Appliance",
+          "description": "Do not add a meter that already includes other appliances: they would be counted twice.",
+          "data": {
+            "nom": "Name",
+            "stat_energie": "Energy statistic (kWh)"
+          }
+        },
+        "reconfigure": {
+          "title": "Appliance",
+          "data": {
+            "nom": "Name",
+            "stat_energie": "Energy statistic (kWh)"
+          }
+        }
+      },
+      "error": {
+        "deja_configure": "This statistic is already an appliance.",
+        "pas_energie": "This statistic is not an energy total (kWh with a sum)."
+      },
+      "abort": {
+        "reconfigure_successful": "The appliance has been updated."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energy Cost options",
+        "data": {
+          "abonnement_annuel": "Subscription (€ per year, optional)",
+          "plafond_kwh": "Meter jump threshold (kWh in one hour)"
+        },
+        "data_description": {
+          "abonnement_annuel": "Shown per day under the house total, and per month.",
+          "plafond_kwh": "An hourly change above this value is discarded as a meter jump."
+        }
+      }
+    },
+    "error": {
+      "plafond_invalide": "The threshold must be greater than 0."
+    }
+  },
+  "selector": {
+    "periode": {
+      "options": {
+        "base": "Base",
+        "bleu_hc": "Blue off-peak",
+        "bleu_hp": "Blue peak",
+        "blanc_hc": "White off-peak",
+        "blanc_hp": "White peak",
+        "rouge_hc": "Red off-peak",
+        "rouge_hp": "Red peak"
+      }
+    }
+  }
+}

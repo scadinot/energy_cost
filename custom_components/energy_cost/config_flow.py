@@ -1,12 +1,335 @@
-"""Configuration de l'extension Energy Cost (complétée en tâche 8)."""
+"""Configuration d'Energy Cost : entrée unique, compteurs, appareils, options.
+
+L'assistant propose en une étape les index qui ont une statistique de coût
+jumelle (`<index>_cost`) ; les appareils s'ajoutent ensuite un par un, comme
+sous-entrées de l'entrée unique.
+"""
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigFlow
+from collections.abc import Mapping
+from typing import Any
 
-from .const import DOMAIN
+import voluptuous as vol
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import list_statistic_ids
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryData,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SubentryFlowResult,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_ABONNEMENT,
+    CONF_NOM,
+    CONF_PERIODE,
+    CONF_PLAFOND,
+    CONF_STAT_COUT,
+    CONF_STAT_ENERGIE,
+    DOMAIN,
+    PERIODES,
+    PLAFOND_DEFAUT,
+    SOUS_ENTREE_APPAREIL,
+    SOUS_ENTREE_COMPTEUR,
+)
+
+TITRE = "Energy Cost"
+CONF_COMPTEURS = "compteurs"
+SUFFIXE_COUT = "_cost"
+
+# Titre d'une sous-entrée compteur (donnée enregistrée, en français).
+LIBELLES = {
+    "base": "Base",
+    "bleu_hc": "Bleu HC",
+    "bleu_hp": "Bleu HP",
+    "blanc_hc": "Blanc HC",
+    "blanc_hp": "Blanc HP",
+    "rouge_hc": "Rouge HC",
+    "rouge_hp": "Rouge HP",
+}
+
+
+async def _statistiques(hass: HomeAssistant) -> dict[str, dict]:
+    """Statistiques à somme connues du recorder, par identifiant."""
+    lignes = await get_instance(hass).async_add_executor_job(
+        list_statistic_ids, hass, None, "sum"
+    )
+    return {ligne["statistic_id"]: ligne for ligne in lignes}
+
+
+def _est_energie(ligne: dict | None) -> bool:
+    return bool(ligne and ligne.get("has_sum") and ligne.get("unit_class") == "energy")
+
+
+def _deviner_periode(statistic_id: str) -> str | None:
+    """Période d'après le nom des index de la téléinfo (`…creuses_jours_bleus`)."""
+    nom = statistic_id.lower()
+    if "base" in nom:
+        return "base"
+    couleur = next((c for c in ("bleu", "blanc", "rouge") if c in nom), None)
+    if couleur is None:
+        return None
+    if "creuse" in nom or "_hc" in nom:
+        return f"{couleur}_hc"
+    if "pleine" in nom or "_hp" in nom:
+        return f"{couleur}_hp"
+    return None
+
+
+def _periode_selector() -> selector.SelectSelector:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=list(PERIODES),
+            translation_key="periode",
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _suggere(cle: str, valeur: Any, obligatoire: bool = True) -> vol.Marker:
+    """Champ prérempli avec la valeur actuelle si elle existe."""
+    marqueur = vol.Required if obligatoire else vol.Optional
+    if valeur is None:
+        return marqueur(cle)
+    return marqueur(cle, description={"suggested_value": valeur})
 
 
 class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Assistant de configuration."""
+    """Assistant : propose les index qui ont un coût, puis leur période."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        self._choisis: list[str] = []
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {
+            SOUS_ENTREE_COMPTEUR: CompteurSubentryFlow,
+            SOUS_ENTREE_APPAREIL: AppareilSubentryFlow,
+        }
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return EnergyCostOptionsFlow()
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            self._choisis = user_input.get(CONF_COMPTEURS, [])
+            if not self._choisis:
+                return self.async_create_entry(title=TITRE, data={})
+            return await self.async_step_periodes()
+
+        stats = await _statistiques(self.hass)
+        proposes = sorted(
+            sid
+            for sid, ligne in stats.items()
+            if _est_energie(ligne) and f"{sid}{SUFFIXE_COUT}" in stats
+        )
+        if not proposes:
+            return self.async_create_entry(title=TITRE, data={})
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_COMPTEURS, default=proposes): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[{"value": sid, "label": sid} for sid in proposes],
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="user", data_schema=schema)
+
+    async def async_step_periodes(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None and CONF_COMPTEURS not in user_input:
+            sous_entrees = [
+                ConfigSubentryData(
+                    data={
+                        CONF_STAT_ENERGIE: sid,
+                        CONF_STAT_COUT: f"{sid}{SUFFIXE_COUT}",
+                        CONF_PERIODE: user_input[sid],
+                    },
+                    subentry_type=SOUS_ENTREE_COMPTEUR,
+                    title=LIBELLES[user_input[sid]],
+                    unique_id=None,
+                )
+                for sid in self._choisis
+            ]
+            return self.async_create_entry(title=TITRE, data={}, subentries=sous_entrees)
+
+        schema: dict[vol.Marker, Any] = {}
+        for sid in self._choisis:
+            devinee = _deviner_periode(sid)
+            cle = vol.Required(sid) if devinee is None else vol.Required(sid, default=devinee)
+            schema[cle] = _periode_selector()
+        return self.async_show_form(step_id="periodes", data_schema=vol.Schema(schema))
+
+
+class CompteurSubentryFlow(ConfigSubentryFlow):
+    """Ajout ou modification d'un compteur de la maison."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._formulaire("user", user_input, {})
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        actuel = self._get_reconfigure_subentry().data
+        return await self._formulaire("reconfigure", user_input, actuel)
+
+    async def _formulaire(
+        self, etape: str, user_input: dict[str, Any] | None, actuel: Mapping[str, Any]
+    ) -> SubentryFlowResult:
+        erreurs: dict[str, str] = {}
+        if user_input is not None:
+            stats = await _statistiques(self.hass)
+            energie = user_input[CONF_STAT_ENERGIE]
+            cout = user_input.get(CONF_STAT_COUT) or None
+            if not _est_energie(stats.get(energie)):
+                erreurs[CONF_STAT_ENERGIE] = "pas_energie"
+            else:
+                # Coût laissé vide : on prend la jumelle `<index>_cost` si elle existe.
+                if cout is None and f"{energie}{SUFFIXE_COUT}" in stats:
+                    cout = f"{energie}{SUFFIXE_COUT}"
+                data = {
+                    CONF_STAT_ENERGIE: energie,
+                    CONF_STAT_COUT: cout,
+                    CONF_PERIODE: user_input[CONF_PERIODE],
+                }
+                titre = LIBELLES[user_input[CONF_PERIODE]]
+                if etape == "reconfigure":
+                    return self.async_update_and_abort(
+                        self._get_entry(),
+                        self._get_reconfigure_subentry(),
+                        data=data,
+                        title=titre,
+                    )
+                return self.async_create_entry(title=titre, data=data)
+            actuel = user_input
+
+        schema = vol.Schema(
+            {
+                _suggere(CONF_STAT_ENERGIE, actuel.get(CONF_STAT_ENERGIE)): selector.StatisticSelector(),
+                _suggere(CONF_STAT_COUT, actuel.get(CONF_STAT_COUT), False): selector.StatisticSelector(),
+                _suggere(CONF_PERIODE, actuel.get(CONF_PERIODE)): _periode_selector(),
+            }
+        )
+        return self.async_show_form(step_id=etape, data_schema=schema, errors=erreurs)
+
+
+class AppareilSubentryFlow(ConfigSubentryFlow):
+    """Ajout ou modification d'un appareil."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._formulaire("user", user_input, {}, None)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        sous_entree = self._get_reconfigure_subentry()
+        return await self._formulaire(
+            "reconfigure", user_input, sous_entree.data, sous_entree.subentry_id
+        )
+
+    async def _formulaire(
+        self,
+        etape: str,
+        user_input: dict[str, Any] | None,
+        actuel: Mapping[str, Any],
+        moi: str | None,
+    ) -> SubentryFlowResult:
+        erreurs: dict[str, str] = {}
+        if user_input is not None:
+            energie = user_input[CONF_STAT_ENERGIE]
+            deja = {
+                s.data.get(CONF_STAT_ENERGIE)
+                for s in self._get_entry().subentries.values()
+                if s.subentry_type == SOUS_ENTREE_APPAREIL and s.subentry_id != moi
+            }
+            stats = await _statistiques(self.hass)
+            if energie in deja:
+                erreurs[CONF_STAT_ENERGIE] = "deja_configure"
+            elif not _est_energie(stats.get(energie)):
+                erreurs[CONF_STAT_ENERGIE] = "pas_energie"
+            else:
+                nom = user_input[CONF_NOM].strip()
+                data = {CONF_NOM: nom, CONF_STAT_ENERGIE: energie}
+                if etape == "reconfigure":
+                    return self.async_update_and_abort(
+                        self._get_entry(),
+                        self._get_reconfigure_subentry(),
+                        data=data,
+                        title=nom,
+                    )
+                return self.async_create_entry(title=nom, data=data)
+            actuel = user_input
+
+        schema = vol.Schema(
+            {
+                _suggere(CONF_NOM, actuel.get(CONF_NOM)): selector.TextSelector(),
+                _suggere(CONF_STAT_ENERGIE, actuel.get(CONF_STAT_ENERGIE)): selector.StatisticSelector(),
+            }
+        )
+        return self.async_show_form(step_id=etape, data_schema=schema, errors=erreurs)
+
+
+class EnergyCostOptionsFlow(OptionsFlow):
+    """Abonnement annuel et plafond de saut de compteur."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        erreurs: dict[str, str] = {}
+        actuel: Mapping[str, Any] = self.config_entry.options
+        if user_input is not None:
+            plafond = user_input.get(CONF_PLAFOND, PLAFOND_DEFAUT)
+            if plafond <= 0:
+                erreurs[CONF_PLAFOND] = "plafond_invalide"
+            else:
+                options = {CONF_PLAFOND: float(plafond)}
+                if user_input.get(CONF_ABONNEMENT) is not None:
+                    options[CONF_ABONNEMENT] = float(user_input[CONF_ABONNEMENT])
+                return self.async_create_entry(data=options)
+            actuel = user_input
+
+        schema = vol.Schema(
+            {
+                _suggere(CONF_ABONNEMENT, actuel.get(CONF_ABONNEMENT), False): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        step=0.01,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="€",
+                    )
+                ),
+                vol.Required(
+                    CONF_PLAFOND, default=actuel.get(CONF_PLAFOND, PLAFOND_DEFAUT)
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        step=0.5,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="kWh",
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=erreurs)
