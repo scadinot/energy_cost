@@ -102,3 +102,16 @@ def series_26_11(
     energie = {stat: serie(v, jour) for stat, v in kwh.items()}
     couts = {stat: serie([k * PRIX[stat] for k in v], jour) for stat, v in kwh.items()}
     return compteurs(), energie, couts
+
+
+def mesure_26_11(kwh: dict[str, list[float]] | None = None, jour: date = JOUR):
+    """Mesure complète du jour : index, coûts (sous leur propre identifiant), appareils."""
+    from custom_components.energy_cost.calcul import Mesure
+
+    _, energie, couts = series_26_11(kwh, jour)
+    series: dict[str, Serie] = dict(energie)
+    for stat, cout in couts.items():
+        series[f"{stat}_cost"] = cout
+    for stat, valeurs in APPAREILS_KWH.items():
+        series[stat] = serie(valeurs, jour)
+    return Mesure(series=series, derniere={})

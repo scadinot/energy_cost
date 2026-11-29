@@ -147,19 +147,26 @@ def _kwh_par_jour_tempo(
     return par_jour
 
 
-def _periode_sans_import(debut: datetime, kwh_du_jour: dict[str, float]) -> str | None:
-    """Période d'une heure sans import : couleur du jour Tempo et horloge."""
+def _couleur_du_jour(kwh_du_jour: dict[str, float]) -> str | None:
+    """Couleur d'un jour Tempo : celle qui a le plus importé ; `base` à défaut."""
     par_couleur: dict[str, float] = {}
     for periode, kwh in kwh_du_jour.items():
         couleur = _couleur(periode)
         if couleur is not None:
             par_couleur[couleur] = par_couleur.get(couleur, 0.0) + kwh
     if par_couleur:
-        couleur = max(par_couleur, key=par_couleur.__getitem__)
-        return f"{couleur}_{'hp' if _est_hp(debut) else 'hc'}"
+        return max(par_couleur, key=par_couleur.__getitem__)
     if "base" in kwh_du_jour:
         return "base"
     return None
+
+
+def _periode_sans_import(debut: datetime, kwh_du_jour: dict[str, float]) -> str | None:
+    """Période d'une heure sans import : couleur du jour Tempo et horloge."""
+    couleur = _couleur_du_jour(kwh_du_jour)
+    if couleur is None or couleur == "base":
+        return couleur
+    return f"{couleur}_{'hp' if _est_hp(debut) else 'hc'}"
 
 
 def prix_des_heures(
@@ -230,3 +237,282 @@ def prix_des_heures(
         resultat[debut] = PrixHeure(periode, prix, source, repris_du, 0.0, 0.0)
 
     return resultat
+
+
+@dataclass(frozen=True)
+class Mesure:
+    """Séries brutes lues dans le recorder.
+
+    `series` : par identifiant de statistique (index, coûts, appareils).
+    `derniere` : pour un appareil sans ligne dans la fenêtre, fin de sa
+    dernière statistique connue (`None` = jamais mesuré).
+    """
+
+    series: dict[str, Serie]
+    derniere: dict[str, datetime | None]
+
+
+def _somme(valeurs: list[tuple[float, float | None]]) -> float | None:
+    """Somme des € ; inconnue dès qu'une heure qui consomme n'a pas de prix."""
+    total = 0.0
+    for kwh, eur in valeurs:
+        if eur is None:
+            if kwh > 0:
+                return None
+            continue
+        total += eur
+    return total
+
+
+def jours_annee(annee: int) -> int:
+    """Nombre de jours de l'année (365 ou 366)."""
+    return (date(annee + 1, 1, 1) - date(annee, 1, 1)).days
+
+
+def _iso(instant: datetime | None, tz: ZoneInfo) -> str | None:
+    return None if instant is None else instant.astimezone(tz).isoformat()
+
+
+def _nettoyer_tout(
+    compteurs: list[Compteur], appareils: list[Appareil], mesure: Mesure, plafond: float
+) -> tuple[dict[str, Serie], dict[str, Serie], dict[str, Serie], list[Saut]]:
+    """Nettoie index, coûts et appareils ; un saut écarte l'heure de l'index et de son coût."""
+    sauts: list[Saut] = []
+    energie: dict[str, Serie] = {}
+    couts: dict[str, Serie] = {}
+    for compteur in compteurs:
+        propre, ecartes = nettoyer(
+            compteur.stat_energie, mesure.series.get(compteur.stat_energie, {}), plafond
+        )
+        energie[compteur.stat_energie] = propre
+        sauts.extend(ecartes)
+        if compteur.stat_cout is not None:
+            exclus = {s.debut.timestamp() for s in ecartes}
+            couts[compteur.stat_energie] = {
+                t: v
+                for t, v in mesure.series.get(compteur.stat_cout, {}).items()
+                if t not in exclus and v is not None
+            }
+    series_app: dict[str, Serie] = {}
+    for appareil in appareils:
+        propre, ecartes = nettoyer(
+            appareil.stat_energie, mesure.series.get(appareil.stat_energie, {}), plafond
+        )
+        series_app[appareil.id] = propre
+        sauts.extend(ecartes)
+    return energie, couts, series_app, sauts
+
+
+def _ligne_heure(
+    debut: datetime,
+    p: PrixHeure,
+    appareils: list[Appareil],
+    mesures: dict[str, bool],
+    series_app: dict[str, Serie],
+) -> dict:
+    """Une heure : maison, appareils, non mesuré et hors réseau."""
+    instant = debut.timestamp()
+    par_appareil = {}
+    app_kwh = 0.0
+    app_eur: float | None = 0.0
+    for appareil in appareils:
+        if not mesures[appareil.id]:
+            continue
+        kwh = series_app[appareil.id].get(instant, 0.0)
+        eur = None if p.prix is None else kwh * p.prix
+        par_appareil[appareil.id] = {"kwh": kwh, "eur": eur}
+        app_kwh += kwh
+        if eur is None:
+            if kwh > 0:
+                app_eur = None
+        elif app_eur is not None:
+            app_eur += eur
+    ecart_kwh = p.maison_kwh - app_kwh
+    ecart_eur = None if p.maison_eur is None or app_eur is None else p.maison_eur - app_eur
+    if ecart_kwh < 0:
+        non_kwh, hors_kwh = 0.0, -ecart_kwh
+        non_eur, hors_eur = 0.0, None if ecart_eur is None else -ecart_eur
+    else:
+        non_kwh, hors_kwh = ecart_kwh, 0.0
+        non_eur, hors_eur = ecart_eur, 0.0
+    return {
+        "debut": debut.isoformat(),
+        "heure": debut.hour,
+        "periode": p.periode,
+        "prix": p.prix,
+        "prix_source": p.source,
+        "prix_repris_du": None if p.repris_du is None else p.repris_du.isoformat(),
+        "maison_kwh": p.maison_kwh,
+        "maison_eur": p.maison_eur,
+        "appareils": par_appareil,
+        "non_mesure_kwh": non_kwh,
+        "non_mesure_eur": non_eur,
+        "hors_reseau_kwh": hors_kwh,
+        "hors_reseau_eur": hors_eur,
+    }
+
+
+def _derniere(
+    serie: Serie, debut_jour: float, appareil: Appareil, mesure: Mesure
+) -> datetime | None:
+    """Fin de la dernière mesure d'un appareil avant le jour demandé."""
+    avant = [t for t in serie if t < debut_jour]
+    if avant:
+        return datetime.fromtimestamp(max(avant) + 3600, timezone.utc)
+    return mesure.derniere.get(appareil.stat_energie)
+
+
+def _ordre_periodes(compteurs: list[Compteur]) -> list[str]:
+    """Périodes des compteurs, dans l'ordre Base, Bleu, Blanc, Rouge."""
+    ordre = ("base", "bleu_hc", "bleu_hp", "blanc_hc", "blanc_hp", "rouge_hc", "rouge_hp")
+    presentes = {c.periode for c in compteurs}
+    return [p for p in ordre if p in presentes] + sorted(presentes - set(ordre))
+
+
+def _totaux_periodes(
+    compteurs: list[Compteur],
+    energie: dict[str, Serie],
+    couts: dict[str, Serie],
+    instants: list[float],
+) -> list[dict]:
+    """kWh et € par période, compteur par compteur (6 h et 22 h ne mêlent rien)."""
+    periodes = []
+    for periode in _ordre_periodes(compteurs):
+        kwh = 0.0
+        valeurs = []
+        for compteur in compteurs:
+            if compteur.periode != periode:
+                continue
+            cout = couts.get(compteur.stat_energie) if compteur.stat_cout else None
+            for t in instants:
+                k = energie[compteur.stat_energie].get(t, 0.0)
+                if k <= 0:
+                    continue
+                kwh += k
+                valeurs.append((k, None if cout is None else cout.get(t)))
+        if kwh > 0:
+            periodes.append({"periode": periode, "kwh": kwh, "eur": _somme(valeurs)})
+    return periodes
+
+
+def calculer_jour(
+    jour: date,
+    tz: ZoneInfo,
+    compteurs: list[Compteur],
+    appareils: list[Appareil],
+    mesure: Mesure,
+    references: PrixReference,
+    plafond: float,
+    abonnement_annuel: float | None,
+    limite: datetime | None,
+) -> dict:
+    """Une journée heure par heure, prête pour le panneau.
+
+    `limite` : premier début d'heure pas encore compilé (aujourd'hui), sinon `None`.
+    """
+    heures = heures_du_jour(jour, tz)
+    debut_jour = heures[0].timestamp()
+    fin_jour = heures[-1].timestamp() + 3600
+    jusqu_a = None
+    if limite is not None:
+        if heures[0] <= limite < heures[-1] + UNE_HEURE:
+            jusqu_a = limite.astimezone(tz).hour
+        heures = [h for h in heures if h < limite]
+    instants = [h.timestamp() for h in heures]
+
+    energie, couts, series_app, sauts = _nettoyer_tout(compteurs, appareils, mesure, plafond)
+    prix = prix_des_heures(heures, compteurs, energie, couts, references)
+
+    # Un appareil sans aucune ligne dans la journée n'est pas mesuré : jamais 0.
+    mesures = {a.id: any(t in series_app[a.id] for t in instants) for a in appareils}
+    lignes = [
+        _ligne_heure(debut, prix[debut], appareils, mesures, series_app) for debut in heures
+    ]
+
+    non_kwh = sum(l["non_mesure_kwh"] for l in lignes)
+    non_eur = _somme([(l["non_mesure_kwh"], l["non_mesure_eur"]) for l in lignes])
+
+    totaux_app = []
+    for appareil in appareils:
+        if not mesures[appareil.id]:
+            derniere = _derniere(series_app[appareil.id], debut_jour, appareil, mesure)
+            totaux_app.append(
+                {
+                    "id": appareil.id,
+                    "nom": appareil.nom,
+                    "kwh": None,
+                    "eur": None,
+                    "part": None,
+                    "sans_mesure": True,
+                    "derniere_mesure": _iso(derniere, tz),
+                }
+            )
+            continue
+        valeurs = [
+            (l["appareils"][appareil.id]["kwh"], l["appareils"][appareil.id]["eur"])
+            for l in lignes
+        ]
+        totaux_app.append(
+            {
+                "id": appareil.id,
+                "nom": appareil.nom,
+                "kwh": sum(k for k, _ in valeurs),
+                "eur": _somme(valeurs),
+                "part": None,
+                "sans_mesure": False,
+                "derniere_mesure": None,
+            }
+        )
+
+    # Parts sur appareils + non mesuré, si tout est chiffré et non nul.
+    eurs = [a["eur"] for a in totaux_app if not a["sans_mesure"]]
+    denominateur = (
+        None if non_eur is None or any(e is None for e in eurs) else sum(eurs) + non_eur
+    )
+    non_part = None
+    if denominateur:
+        non_part = non_eur / denominateur
+        for a in totaux_app:
+            if not a["sans_mesure"]:
+                a["part"] = a["eur"] / denominateur
+    totaux_app.sort(
+        key=lambda a: (
+            a["sans_mesure"],
+            a["eur"] is None,
+            -(a["eur"] or 0.0),
+            -(a["kwh"] or 0.0),
+        )
+    )
+
+    # Couleur du jour Tempo qui commence à 6 h, si on y est arrivé.
+    couleur = None
+    if heures and heures[-1].hour >= DEBUT_HP:
+        kwh_tempo = _kwh_par_jour_tempo(compteurs, energie, tz).get(jour, {})
+        couleur = _couleur_du_jour(kwh_tempo)
+
+    return {
+        "date": jour.isoformat(),
+        "jusqu_a": jusqu_a,
+        "couleur": couleur,
+        "prix_estime": any(l["prix_source"] == "repris" for l in lignes),
+        "sauts": [
+            {"statistic_id": s.statistic_id, "debut": _iso(s.debut, tz), "valeur": s.valeur}
+            for s in sauts
+            if debut_jour <= s.debut.timestamp() < fin_jour
+        ],
+        "heures": lignes,
+        "appareils": totaux_app,
+        "non_mesure": {"kwh": non_kwh, "eur": non_eur, "part": non_part},
+        "hors_reseau": {
+            "kwh": sum(l["hors_reseau_kwh"] for l in lignes),
+            "eur": _somme([(l["hors_reseau_kwh"], l["hors_reseau_eur"]) for l in lignes]),
+        },
+        "maison": {
+            "kwh": sum(l["maison_kwh"] for l in lignes),
+            "eur": _somme([(l["maison_kwh"], l["maison_eur"]) for l in lignes]),
+        },
+        "periodes": _totaux_periodes(compteurs, energie, couts, instants),
+        "abonnement_jour": None
+        if abonnement_annuel is None
+        else abonnement_annuel / jours_annee(jour.year),
+    }
