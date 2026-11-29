@@ -1,0 +1,115 @@
+"""Lecture des statistiques longue durée du recorder (lecture seule)."""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import (
+    get_last_statistics,
+    statistics_during_period,
+)
+from homeassistant.core import HomeAssistant
+
+from .calcul import DEBUT_HP, Appareil, Compteur, Mesure, PrixReference, Serie
+
+UNITES = {"energy": "kWh"}
+JOURS_REFERENCE = 60
+KWH_MINIMUM_REFERENCE = 0.01
+
+
+def fenetre_jour(jour: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
+    """Veille 6 h → lendemain 6 h : de quoi lire la couleur des jours Tempo."""
+    debut = datetime.combine(jour - timedelta(days=1), time(DEBUT_HP), tz)
+    fin = datetime.combine(jour + timedelta(days=1), time(DEBUT_HP), tz)
+    return debut, fin
+
+
+async def _pendant(
+    hass: HomeAssistant, debut: datetime, fin: datetime, ids: set[str], periode: str
+) -> dict[str, list[dict]]:
+    if not ids:
+        return {}
+    return await get_instance(hass).async_add_executor_job(
+        statistics_during_period, hass, debut, fin, ids, periode, UNITES, {"change"}
+    )
+
+
+async def _derniere_ligne(hass: HomeAssistant, statistic_id: str) -> dict | None:
+    lignes = await get_instance(hass).async_add_executor_job(
+        get_last_statistics, hass, 1, statistic_id, True, {"sum"}
+    )
+    rangees = lignes.get(statistic_id) or []
+    return rangees[0] if rangees else None
+
+
+def _fin(ligne: dict) -> datetime:
+    fin = ligne.get("end")
+    if fin is None:
+        fin = ligne["start"] + 3600
+    return datetime.fromtimestamp(fin, timezone.utc)
+
+
+def _en_serie(lignes: list[dict]) -> Serie:
+    return {
+        ligne["start"]: ligne["change"]
+        for ligne in lignes
+        if ligne.get("change") is not None
+    }
+
+
+async def lire_mesure(
+    hass: HomeAssistant,
+    compteurs: list[Compteur],
+    appareils: list[Appareil],
+    debut: datetime,
+    fin: datetime,
+) -> Mesure:
+    """Variations horaires des index, de leurs coûts et des appareils, en un appel."""
+    ids = {c.stat_energie for c in compteurs}
+    ids |= {c.stat_cout for c in compteurs if c.stat_cout}
+    ids |= {a.stat_energie for a in appareils}
+    lignes = await _pendant(hass, debut, fin, ids, "hour")
+    series = {sid: _en_serie(rangees) for sid, rangees in lignes.items()}
+
+    derniere: dict[str, datetime | None] = {}
+    for appareil in appareils:
+        if series.get(appareil.stat_energie):
+            continue
+        ligne = await _derniere_ligne(hass, appareil.stat_energie)
+        derniere[appareil.stat_energie] = None if ligne is None else _fin(ligne)
+    return Mesure(series=series, derniere=derniere)
+
+
+async def lire_references(
+    hass: HomeAssistant, compteurs: list[Compteur], avant: datetime
+) -> PrixReference:
+    """Prix de chaque période au dernier jour des 60 précédents où elle a servi."""
+    avec_cout = [c for c in compteurs if c.stat_cout]
+    ids = {c.stat_energie for c in avec_cout} | {c.stat_cout for c in avec_cout}
+    lignes = await _pendant(hass, avant - timedelta(days=JOURS_REFERENCE), avant, ids, "day")
+    tz = ZoneInfo(hass.config.time_zone)
+    references: dict[str, tuple[float, date, float]] = {}
+    for compteur in avec_cout:
+        cout = _en_serie(lignes.get(compteur.stat_cout, []))
+        for debut, kwh in _en_serie(lignes.get(compteur.stat_energie, [])).items():
+            eur = cout.get(debut)
+            if kwh <= KWH_MINIMUM_REFERENCE or eur is None:
+                continue
+            connu = references.get(compteur.periode)
+            if connu is None or debut > connu[2]:
+                jour = datetime.fromtimestamp(debut, tz).date()
+                references[compteur.periode] = (eur / kwh, jour, debut)
+    return {periode: (prix, jour) for periode, (prix, jour, _) in references.items()}
+
+
+async def derniere_heure_compilee(
+    hass: HomeAssistant, compteurs: list[Compteur]
+) -> datetime | None:
+    """Fin de la plus récente ligne horaire des index de la maison."""
+    fins = []
+    for compteur in compteurs:
+        ligne = await _derniere_ligne(hass, compteur.stat_energie)
+        if ligne is not None:
+            fins.append(_fin(ligne))
+    return max(fins, default=None)

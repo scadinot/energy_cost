@@ -1,0 +1,129 @@
+"""Lecture des statistiques du recorder (appels remplacés par des faux)."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+
+from custom_components.energy_cost.calcul import Appareil, Compteur
+from custom_components.energy_cost.sources import (
+    derniere_heure_compilee,
+    fenetre_jour,
+    lire_mesure,
+    lire_references,
+)
+
+from .donnees import PARIS
+
+ROUGE_HP = "sensor.tele_heures_pleines_jours_rouges"
+CPT = [Compteur(ROUGE_HP, f"{ROUGE_HP}_cost", "rouge_hp")]
+RYZEN = Appareil("ryzen", "Ryzen", "sensor.ryzen_energy")
+PISCINE = Appareil("piscine", "Piscine", "sensor.piscine_energy")
+JAMAIS = Appareil("jamais", "Jamais", "sensor.jamais_energy")
+DEBUT = datetime(2026, 11, 25, 5, tzinfo=timezone.utc)
+FIN = datetime(2026, 11, 27, 5, tzinfo=timezone.utc)
+T = 1795647600.0
+FIN_PISCINE = datetime(2026, 6, 12, 8, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(recorder_mock, enable_custom_integrations):
+    """Le recorder doit être prêt avant `hass` : on l'installe en premier."""
+    yield
+
+
+SDP = "custom_components.energy_cost.sources.statistics_during_period"
+GLS = "custom_components.energy_cost.sources.get_last_statistics"
+
+
+def _faux_derniere(hass, nombre, statistic_id, convertir, types):
+    if statistic_id == PISCINE.stat_energie:
+        fin = FIN_PISCINE.timestamp()
+        return {statistic_id: [{"start": fin - 3600, "end": fin, "sum": 12.0}]}
+    if statistic_id == ROUGE_HP:
+        return {statistic_id: [{"start": T, "end": T + 3600, "sum": 1.0}]}
+    return {}
+
+
+async def test_un_seul_appel_en_kwh(hass: HomeAssistant, recorder_mock) -> None:
+    appels = []
+
+    def faux(hass, debut, fin, ids, period, units, types):
+        appels.append((debut, fin, ids, period, units, types))
+        return {}
+
+    with patch(SDP, side_effect=faux), patch(GLS, side_effect=_faux_derniere):
+        await lire_mesure(hass, CPT, [RYZEN], DEBUT, FIN)
+    assert len(appels) == 1
+    debut, fin, ids, period, units, types = appels[0]
+    assert (debut, fin) == (DEBUT, FIN)
+    assert set(ids) == {ROUGE_HP, f"{ROUGE_HP}_cost", RYZEN.stat_energie}
+    assert period == "hour"
+    assert units == {"energy": "kWh"}
+    assert types == {"change"}
+
+
+async def test_series_par_timestamp(hass: HomeAssistant, recorder_mock) -> None:
+    lignes = {
+        ROUGE_HP: [{"start": T, "change": 1.2}],
+        f"{ROUGE_HP}_cost": [{"start": T, "change": 0.776}],
+        RYZEN.stat_energie: [{"start": T, "change": 0.3}],
+    }
+    with patch(SDP, return_value=lignes), patch(GLS, side_effect=_faux_derniere):
+        mesure = await lire_mesure(hass, CPT, [RYZEN], DEBUT, FIN)
+    assert mesure.series[ROUGE_HP][T] == 1.2
+    assert mesure.series[f"{ROUGE_HP}_cost"][T] == 0.776
+    assert mesure.series[RYZEN.stat_energie][T] == 0.3
+    assert mesure.derniere == {}
+
+
+async def test_derniere_mesure_appareil_muet(hass: HomeAssistant, recorder_mock) -> None:
+    with patch(SDP, return_value={}), patch(GLS, side_effect=_faux_derniere):
+        mesure = await lire_mesure(hass, CPT, [PISCINE, JAMAIS], DEBUT, FIN)
+    assert mesure.derniere[PISCINE.stat_energie] == FIN_PISCINE
+    assert mesure.derniere[JAMAIS.stat_energie] is None
+
+
+async def test_references(hass: HomeAssistant, recorder_mock) -> None:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    jours = [datetime(2026, 11, j, tzinfo=PARIS).timestamp() for j in (20, 21, 22)]
+    lignes = {
+        ROUGE_HP: [
+            {"start": jours[0], "change": 0.0},
+            {"start": jours[1], "change": 2.0},
+            {"start": jours[2], "change": 0.0},
+        ],
+        f"{ROUGE_HP}_cost": [
+            {"start": jours[0], "change": 0.0},
+            {"start": jours[1], "change": 1.416},
+            {"start": jours[2], "change": 0.0},
+        ],
+    }
+    appels = []
+
+    def faux(hass, debut, fin, ids, period, units, types):
+        appels.append((debut, fin, period))
+        return lignes
+
+    avant = datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    with patch(SDP, side_effect=faux):
+        refs = await lire_references(hass, CPT, avant)
+    assert refs["rouge_hp"][0] == pytest.approx(0.708)
+    assert refs["rouge_hp"][1] == date(2026, 11, 21)
+    assert appels[0] == (avant - timedelta(days=60), avant, "day")
+
+
+async def test_derniere_heure_compilee(hass: HomeAssistant, recorder_mock) -> None:
+    with patch(GLS, side_effect=_faux_derniere):
+        fin = await derniere_heure_compilee(hass, CPT)
+    assert fin == datetime.fromtimestamp(T + 3600, timezone.utc)
+    with patch(GLS, return_value={}):
+        assert await derniere_heure_compilee(hass, CPT) is None
+
+
+def test_fenetre_jour():
+    debut, fin = fenetre_jour(date(2026, 11, 26), PARIS)
+    assert debut == datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    assert fin == datetime(2026, 11, 27, 6, tzinfo=PARIS)
