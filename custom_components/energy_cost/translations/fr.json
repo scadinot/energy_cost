@@ -45,7 +45,8 @@
         }
       },
       "error": {
-        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme)."
+        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme).",
+        "deja_configure": "Cet index est déjà un compteur de la maison."
       },
       "abort": {
         "reconfigure_successful": "Le compteur a été modifié."

@@ -230,3 +230,22 @@ async def test_options_plafond_nul_refuse(hass: HomeAssistant, entree) -> None:
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_PLAFOND: "plafond_invalide"}
+
+
+async def test_compteur_en_double_refuse(hass: HomeAssistant, entree) -> None:
+    """Le même index deux fois serait compté deux fois dans la maison."""
+    result = await _sous_flux(
+        hass, entree, "compteur", {CONF_STAT_ENERGIE: ROUGE_HP, CONF_PERIODE: "rouge_hp"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_ENERGIE: "deja_configure"}
+
+
+async def test_reconfigurer_compteur_garde_son_index(hass: HomeAssistant, entree) -> None:
+    sous_id = next(iter(entree.subentries))
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_STAT_ENERGIE: ROUGE_HP, CONF_STAT_COUT: f"{ROUGE_HP}_cost", CONF_PERIODE: "rouge_hp"},
+    )
+    assert result["type"] is FlowResultType.ABORT

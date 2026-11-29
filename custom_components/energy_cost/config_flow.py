@@ -190,18 +190,32 @@ class CompteurSubentryFlow(ConfigSubentryFlow):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        actuel = self._get_reconfigure_subentry().data
-        return await self._formulaire("reconfigure", user_input, actuel)
+        sous_entree = self._get_reconfigure_subentry()
+        return await self._formulaire(
+            "reconfigure", user_input, sous_entree.data, sous_entree.subentry_id
+        )
 
     async def _formulaire(
-        self, etape: str, user_input: dict[str, Any] | None, actuel: Mapping[str, Any]
+        self,
+        etape: str,
+        user_input: dict[str, Any] | None,
+        actuel: Mapping[str, Any],
+        moi: str | None = None,
     ) -> SubentryFlowResult:
         erreurs: dict[str, str] = {}
         if user_input is not None:
             stats = await _statistiques(self.hass)
             energie = user_input[CONF_STAT_ENERGIE]
             cout = user_input.get(CONF_STAT_COUT) or None
-            if not _est_energie(stats.get(energie)):
+            # Un index déclaré deux fois serait compté deux fois dans la maison.
+            deja = {
+                s.data.get(CONF_STAT_ENERGIE)
+                for s in self._get_entry().subentries.values()
+                if s.subentry_type == SOUS_ENTREE_COMPTEUR and s.subentry_id != moi
+            }
+            if energie in deja:
+                erreurs[CONF_STAT_ENERGIE] = "deja_configure"
+            elif not _est_energie(stats.get(energie)):
                 erreurs[CONF_STAT_ENERGIE] = "pas_energie"
             else:
                 # Coût laissé vide : on prend la jumelle `<index>_cost` si elle existe.
