@@ -16,6 +16,7 @@ def test_manifest():
     assert data["single_config_entry"] is True
     assert data["config_flow"] is True
     assert data["iot_class"] == "calculated"
+    assert data["integration_type"] == "service"
     assert {"recorder", "websocket_api", "panel_custom", "frontend", "http"} <= set(
         data["dependencies"]
     )
