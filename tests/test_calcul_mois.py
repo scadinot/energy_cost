@@ -90,3 +90,18 @@ def test_appareil_sans_mesure_tout_le_mois():
     assert p["kwh"] is None
     assert p["eur"] is None
     assert "piscine" not in r["jours"][0]["appareils"]
+
+
+def test_jours_sans_donnees_absents_du_mois():
+    from custom_components.energy_cost.calcul import Mesure
+
+    vide = calculer_jour(
+        date(2026, 11, 5), PARIS, compteurs(), APPAREILS, Mesure({}, {}), {}, 15.0, None, None
+    )
+    jours = _jours()[:3] + [vide]
+    r = calculer_mois(2026, 11, jours, date(2026, 12, 2), None)
+    assert [j["date"] for j in r["jours"]] == ["2026-11-03", "2026-11-02", "2026-11-01"]
+    assert r["total"]["eur"] == pytest.approx(3 * 15.357, abs=0.02)
+    tout_vide = calculer_mois(2026, 11, [vide], date(2026, 12, 2), None)
+    assert tout_vide["jours"] == []
+    assert tout_vide["total"]["eur"] is None

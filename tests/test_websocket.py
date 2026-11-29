@@ -113,9 +113,9 @@ async def test_month(hass, entree, hass_ws_client) -> None:
     )
     assert rep["success"], rep
     r = rep["result"]
-    assert len(r["jours"]) == 28
-    assert r["jours"][0]["date"] == "2026-11-28"
-    assert r["jours"][0]["en_cours"] is True
+    # Seul le 26 a des données dans le faux recorder : les autres jours sont absents.
+    assert [j["date"] for j in r["jours"]] == ["2026-11-26"]
+    assert r["total"]["eur"] == pytest.approx(15.36, abs=5e-3)
     assert r["annee_precedente"]["kwh"] == pytest.approx(33.427, abs=1e-3)
     assert r["annee_precedente"]["eur"] == pytest.approx(15.36, abs=5e-3)
 
@@ -127,7 +127,8 @@ async def test_month_sans_annee_precedente(hass, entree, hass_ws_client) -> None
     assert rep["success"], rep
     assert rep["result"]["annee_precedente"] is None
     assert rep["result"]["projection"] is None
-    assert len(rep["result"]["jours"]) == 31
+    assert rep["result"]["jours"] == []
+    assert rep["result"]["total"]["eur"] is None
 
 
 async def test_cache_jour_passe(hass, entree, hass_ws_client, sources) -> None:

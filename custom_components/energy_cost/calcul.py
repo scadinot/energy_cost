@@ -175,11 +175,14 @@ def prix_des_heures(
     energie: dict[str, Serie],
     couts: dict[str, Serie],
     references: PrixReference,
-) -> dict[datetime, PrixHeure]:
+) -> dict[datetime, PrixHeure]:  # clés en UTC
     """Période et prix de chaque heure (spec § 5.2).
 
     `energie` et `couts` sont indexés par l'index (`stat_energie`) du compteur
     et couvrent la fenêtre veille 6 h → lendemain 6 h.
+
+    Les clés sont les débuts d'heure en UTC : en heure locale, les deux « 2 h »
+    du passage à l'heure d'hiver seraient égales et l'une écraserait l'autre.
     """
     if not heures:
         return {}
@@ -190,6 +193,7 @@ def prix_des_heures(
 
     for debut in heures:
         instant = debut.timestamp()
+        cle = debut.astimezone(timezone.utc)
         bouges = []
         for compteur in compteurs:
             kwh = energie.get(compteur.stat_energie, {}).get(instant, 0.0)
@@ -222,11 +226,11 @@ def prix_des_heures(
                 eur_prix += cout_seul
                 prix = eur_prix / kwh_prix
                 eur_maison = eur_prix + (maison_kwh - kwh_prix) * prix
-                resultat[debut] = PrixHeure(
+                resultat[cle] = PrixHeure(
                     periode, prix, "mesure", None, maison_kwh, eur_maison
                 )
             else:
-                resultat[debut] = PrixHeure(
+                resultat[cle] = PrixHeure(
                     periode, None, "inconnu", None, maison_kwh, None
                 )
             continue
@@ -244,7 +248,7 @@ def prix_des_heures(
         elif periode is not None and periode in references:
             prix, repris_du = references[periode]
             source = "repris"
-        resultat[debut] = PrixHeure(periode, prix, source, repris_du, 0.0, cout_seul)
+        resultat[cle] = PrixHeure(periode, prix, source, repris_du, 0.0, cout_seul)
 
     return resultat
 
@@ -433,10 +437,17 @@ def calculer_jour(
     energie, couts, series_app, sauts = _nettoyer_tout(compteurs, appareils, mesure, plafond)
     prix = prix_des_heures(heures, compteurs, energie, couts, references)
 
+    # Aucune ligne d'aucun index ni coût dans la journée : pas de données, pas 0 €.
+    ids_maison = {c.stat_energie for c in compteurs} | {c.stat_cout for c in compteurs if c.stat_cout}
+    sans_donnees = not any(
+        t in mesure.series.get(sid, {}) for sid in ids_maison for t in instants
+    )
+
     # Un appareil sans aucune ligne dans la journée n'est pas mesuré : jamais 0.
     mesures = {a.id: any(t in series_app[a.id] for t in instants) for a in appareils}
     lignes = [
-        _ligne_heure(debut, prix[debut], appareils, mesures, series_app) for debut in heures
+        _ligne_heure(debut, prix[debut.astimezone(timezone.utc)], appareils, mesures, series_app)
+        for debut in heures
     ]
 
     non_kwh = sum(l["non_mesure_kwh"] for l in lignes)
@@ -517,9 +528,12 @@ def calculer_jour(
             "kwh": sum(l["hors_reseau_kwh"] for l in lignes),
             "eur": _somme([(l["hors_reseau_kwh"], l["hors_reseau_eur"]) for l in lignes]),
         },
+        "sans_donnees": sans_donnees,
         "maison": {
             "kwh": sum(l["maison_kwh"] for l in lignes),
-            "eur": _somme([(l["maison_kwh"], l["maison_eur"]) for l in lignes]),
+            "eur": None
+            if sans_donnees
+            else _somme([(l["maison_kwh"], l["maison_eur"]) for l in lignes]),
         },
         "periodes": _totaux_periodes(compteurs, energie, couts, instants),
         "abonnement_jour": None
@@ -553,6 +567,8 @@ def calculer_mois(
     pour le mois en cours.
     """
     nb_jours = _jours_du_mois(annee, mois)
+    # Un jour sans aucune donnée n'est pas un jour à 0 € : il est absent du mois.
+    jours = [j for j in jours if not j.get("sans_donnees")]
     mois_en_cours = (aujourd_hui.year, aujourd_hui.month) == (annee, mois)
 
     def en_cours(jour: dict) -> bool:
@@ -617,7 +633,7 @@ def calculer_mois(
         "mois": mois,
         "total": {
             "kwh": sum(j["maison"]["kwh"] for j in jours),
-            "eur": _additionner([j["maison"]["eur"] for j in jours]),
+            "eur": _additionner([j["maison"]["eur"] for j in jours]) if jours else None,
         },
         "projection": projection,
         "jours_complets": len(complets),

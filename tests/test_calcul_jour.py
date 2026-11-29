@@ -217,3 +217,28 @@ def test_prix_inconnu_sans_crash():
     assert all(a["part"] is None for a in r["appareils"])
     assert r["non_mesure"]["eur"] is None
     assert r["heures"][12]["prix"] is None
+
+
+def test_changement_heure_valeurs_distinctes():
+    """25/10 : les deux heures « 2 h » sont distinctes, aucune n'écrase l'autre."""
+    jour = date(2026, 10, 25)
+    heures = heures_du_jour(jour, PARIS)
+    deux = [h for h in heures if h.hour == 2]
+    serie = {h.timestamp(): 1.0 for h in heures}
+    serie[deux[0].timestamp()] = 5.0  # 2 h heure d'été
+    cout = {t: v * 0.1232 for t, v in serie.items()}
+    cpt = [Compteur(BLEU_HC, f"{BLEU_HC}_cost", "bleu_hc")]
+    mesure = Mesure(series={BLEU_HC: serie, f"{BLEU_HC}_cost": cout}, derniere={})
+    r = _jour(mesure, [], jour=jour, cpt=cpt)
+    assert r["maison"]["kwh"] == pytest.approx(29)
+    assert r["maison"]["eur"] == pytest.approx(29 * 0.1232)
+    assert [h["maison_kwh"] for h in r["heures"][2:4]] == [5.0, 1.0]
+
+
+def test_jour_sans_donnees():
+    """Aucune ligne d'aucun index ce jour-là : pas de 0 €, un jour « sans données »."""
+    r = _jour(Mesure(series={}, derniere={}), [])
+    assert r["sans_donnees"] is True
+    assert r["maison"]["kwh"] == 0
+    assert r["maison"]["eur"] is None
+    assert _jour()["sans_donnees"] is False

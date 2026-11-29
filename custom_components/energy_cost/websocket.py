@@ -121,8 +121,9 @@ async def async_mois(hass: HomeAssistant, data: EnergyCostData, annee: int, mois
     dates_prec = _dates_du_mois(annee - 1, mois, aujourd_hui)
     if dates_prec:
         jours_prec = await _jours(hass, data, dates_prec)
-        kwh = sum(j["maison"]["kwh"] for j in jours_prec.values())
-        eurs = [j["maison"]["eur"] for j in jours_prec.values()]
+        avec_donnees = [j for j in jours_prec.values() if not j.get("sans_donnees")]
+        kwh = sum(j["maison"]["kwh"] for j in avec_donnees)
+        eurs = [j["maison"]["eur"] for j in avec_donnees]
         if kwh > 0:
             precedente = {
                 "kwh": kwh,
