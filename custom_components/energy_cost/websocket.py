@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
-from .calcul import calculer_jour, calculer_mois
+from .calcul import Mesure, calculer_jour, calculer_mois
 from .const import DOMAIN
 from .sources import derniere_heure_compilee, fenetre_jour, lire_mesure, lire_references
 
@@ -20,6 +20,24 @@ if TYPE_CHECKING:
 # Un jour passé ne change plus deux heures après minuit (statistiques compilées).
 DELAI_CACHE = timedelta(hours=2)
 CLE_ENREGISTRE = "websocket_enregistre"
+# Jours gardés en mémoire (~100 Ko chacun avec une quinzaine d'appareils).
+CACHE_MAX = 120
+
+
+def lire_cache(data: EnergyCostData, jour: date) -> dict | None:
+    """Jour en cache, remis en tête des plus récemment lus."""
+    resultat = data.cache.pop(jour, None)
+    if resultat is not None:
+        data.cache[jour] = resultat
+    return resultat
+
+
+def ranger(data: EnergyCostData, jour: date, resultat: dict) -> None:
+    """Met un jour en cache ; au-delà de CACHE_MAX, le moins récemment lu part."""
+    data.cache.pop(jour, None)
+    data.cache[jour] = resultat
+    while len(data.cache) > CACHE_MAX:
+        del data.cache[next(iter(data.cache))]
 
 
 def _fin_du_jour(jour: date, tz: ZoneInfo) -> datetime:
@@ -34,6 +52,18 @@ async def _limite(hass: HomeAssistant, data: EnergyCostData) -> datetime:
     return dt_util.now().replace(minute=0, second=0, microsecond=0)
 
 
+def _tranche(mesure: Mesure, debut: datetime, fin: datetime) -> Mesure:
+    """Séries réduites à [debut, fin)."""
+    t0, t1 = debut.timestamp(), fin.timestamp()
+    return Mesure(
+        series={
+            sid: {t: v for t, v in serie.items() if t0 <= t < t1}
+            for sid, serie in mesure.series.items()
+        },
+        derniere=mesure.derniere,
+    )
+
+
 async def _jours(
     hass: HomeAssistant, data: EnergyCostData, dates: list[date]
 ) -> dict[date, dict]:
@@ -42,8 +72,12 @@ async def _jours(
     Les jours absents du cache sont lus en un seul appel au recorder.
     """
     tz = ZoneInfo(hass.config.time_zone)
-    resultats = {j: data.cache[j] for j in dates if j in data.cache}
-    manquants = sorted(j for j in dates if j not in data.cache)
+    resultats = {}
+    for jour in dates:
+        en_cache = lire_cache(data, jour)
+        if en_cache is not None:
+            resultats[jour] = en_cache
+    manquants = sorted(j for j in dates if j not in resultats)
     if not manquants:
         return resultats
 
@@ -52,34 +86,42 @@ async def _jours(
     _, fin = fenetre_jour(manquants[-1], tz)
     mesure = await lire_mesure(hass, data.compteurs, data.appareils, debut, fin)
     maintenant = dt_util.now()
+    references: dict | None = None  # lues au plus une fois par requête
 
     for jour in manquants:
         fin_jour = _fin_du_jour(jour, tz)
         limite = limite_globale if limite_globale < fin_jour else None
+        # Chaque jour ne voit que sa fenêtre (veille 6 h → lendemain 6 h) : calcul
+        # linéaire sur un mois, et résultat identique seul ou dans un mois.
+        tranche = _tranche(mesure, *fenetre_jour(jour, tz))
 
-        def calculer(references: dict) -> dict:
-            return calculer_jour(
+        async def calculer(refs: dict) -> dict:
+            return await hass.async_add_executor_job(
+                calculer_jour,
                 jour,
                 tz,
                 data.compteurs,
                 data.appareils,
-                mesure,
-                references,
+                tranche,
+                refs,
                 data.plafond,
                 data.abonnement_annuel,
                 limite,
             )
 
-        resultat = calculer({})
-        # Les prix de référence ne sont lus que si une heure en a besoin.
-        if any(h["prix"] is None and h["periode"] for h in resultat["heures"]):
-            references = await lire_references(
-                hass, data.compteurs, fenetre_jour(jour, tz)[0]
-            )
+        resultat = await calculer({})
+        # Les prix de référence ne servent qu'aux heures sans import dont la
+        # période n'a pas de prix dans la fenêtre.
+        if any(c.stat_cout for c in data.compteurs) and any(
+            h["maison_kwh"] == 0 and h["prix"] is None and h["periode"]
+            for h in resultat["heures"]
+        ):
+            if references is None:
+                references = await lire_references(hass, data.compteurs, debut)
             if references:
-                resultat = calculer(references)
+                resultat = await calculer(references)
         if limite is None and fin_jour + DELAI_CACHE <= maintenant:
-            data.cache[jour] = resultat
+            ranger(data, jour, resultat)
         resultats[jour] = resultat
     return resultats
 

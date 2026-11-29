@@ -1,7 +1,7 @@
 """Commandes WebSocket jour et mois, cache et rechargement."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -19,7 +19,10 @@ from custom_components.energy_cost.const import (
     DOMAIN,
 )
 
-from .donnees import APPAREILS_KWH, PARIS, PERIODE_DE, RYZEN, mesure_26_11
+from custom_components.energy_cost import EnergyCostData
+from custom_components.energy_cost.websocket import CACHE_MAX, async_jour, lire_cache, ranger
+
+from .donnees import APPAREILS_KWH, KWH, PARIS, PERIODE_DE, ROUGE_HP, RYZEN, mesure_26_11
 
 W = "custom_components.energy_cost.websocket"
 
@@ -203,3 +206,61 @@ async def test_non_charge(hass, entree, hass_ws_client) -> None:
     rep = await client.receive_json()
     assert not rep["success"]
     assert rep["error"]["code"] == "not_loaded"
+
+
+async def test_references_lues_une_fois(hass, entree, hass_ws_client, sources) -> None:
+    """Deux jours rouges sans heure pleine relevée : un seul appel aux références."""
+    sans_hp = {stat: list(v) for stat, v in KWH.items()}
+    sans_hp[ROUGE_HP] = [0.0] * 24
+
+    def deux_jours(*args, **kwargs) -> Mesure:
+        series = dict(mesure_26_11(sans_hp).series)
+        for stat, serie in mesure_26_11(sans_hp, date(2026, 11, 25)).series.items():
+            series[stat] = {**series.get(stat, {}), **serie}
+        return Mesure(series=series, derniere={})
+
+    sources.side_effect = deux_jours
+    with patch(f"{W}.lire_references", AsyncMock(return_value={})) as refs:
+        rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    assert rep["success"]
+    assert refs.await_count == 1
+
+
+async def test_pas_de_references_pour_un_compteur_sans_cout(hass, freezer, sources) -> None:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={},
+        unique_id=DOMAIN,
+        subentries_data=[
+            ConfigSubentryData(
+                data={CONF_STAT_ENERGIE: stat, CONF_PERIODE: periode},
+                subentry_type="compteur",
+                title=periode,
+                unique_id=None,
+            )
+            for stat, periode in PERIODE_DE.items()
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    with patch(f"{W}.lire_references", AsyncMock(return_value={})) as refs:
+        r = await async_jour(hass, entry.runtime_data, date(2026, 11, 26))
+    assert r["maison"]["eur"] is None
+    assert refs.await_count == 0
+
+
+def test_cache_borne() -> None:
+    data = EnergyCostData(compteurs=[], appareils=[], plafond=15.0, abonnement_annuel=None)
+    debut = date(2026, 1, 1)
+    for i in range(CACHE_MAX + 5):
+        ranger(data, debut + timedelta(days=i), {"i": i})
+    assert len(data.cache) == CACHE_MAX
+    assert debut not in data.cache
+    # Un jour relu redevient récent et survit aux ajouts suivants.
+    garde = debut + timedelta(days=5)
+    assert lire_cache(data, garde) == {"i": 5}
+    ranger(data, debut + timedelta(days=500), {"i": 500})
+    assert garde in data.cache
+    assert debut + timedelta(days=6) not in data.cache
