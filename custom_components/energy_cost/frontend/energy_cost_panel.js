@@ -19,7 +19,7 @@ const PERIODES = {
 };
 const COULEURS_JOUR = ['bleu', 'blanc', 'rouge'];
 // Appareils : palette distincte des périodes, différenciée aussi par la clarté.
-const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#00838f', '#d81b60', '#827717'];
+const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#2e7d32', '#d81b60', '#00838f'];
 const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
 
 /* ------------------------------------------------------------- formats */
