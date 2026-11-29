@@ -19,7 +19,9 @@ const PERIODES = {
 };
 const COULEURS_JOUR = ['bleu', 'blanc', 'rouge'];
 // Appareils : palette distincte des périodes, différenciée aussi par la clarté.
-const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#2e7d32', '#d81b60', '#00838f'];
+// Seize teintes : huit franches, puis huit de clarté différente.
+const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#2e7d32', '#d81b60', '#00838f',
+  '#9fa8da', '#80cbc4', '#ffb74d', '#ce93d8', '#5d4037', '#81c784', '#f48fb1', '#4dd0e1'];
 const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
 
 /* ------------------------------------------------------------- formats */
@@ -364,9 +366,11 @@ class EnergyCostPanel extends HTMLElement {
   /* ------------------------------------------------------------- jour */
 
   _couleursAppareils(appareils) {
-    const noms = appareils.map((a) => a.nom).slice().sort((a, b) => a.localeCompare(b, 'fr'));
+    // Ordre alphabétique (puis identifiant) : stable d'un jour à l'autre, et
+    // deux appareils de même nom ont chacun leur couleur.
+    const tries = appareils.slice().sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || (a.id < b.id ? -1 : 1));
     const couleurs = {};
-    for (const a of appareils) couleurs[a.id] = PALETTE[noms.indexOf(a.nom) % PALETTE.length];
+    tries.forEach((a, i) => { couleurs[a.id] = PALETTE[i % PALETTE.length]; });
     return couleurs;
   }
 
@@ -386,7 +390,12 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _enteteJour(d) {
-    const debut = d.jusqu_a != null ? `Aujourd'hui jusqu'à ${d.jusqu_a} h` : libelleJour(d.date);
+    // « Aujourd'hui » seulement pour aujourd'hui : un jour passé peut aussi
+    // s'arrêter avant minuit si les statistiques ne sont plus compilées.
+    let debut = libelleJour(d.date);
+    if (d.jusqu_a != null) {
+      debut = d.date === this._aujourdhui() ? `Aujourd'hui jusqu'à ${d.jusqu_a} h` : `${debut} jusqu'à ${d.jusqu_a} h`;
+    }
     const couleur = COULEURS_JOUR.includes(d.couleur) ? `, jour ${d.couleur}` : '';
     const cout = d.maison.eur == null
       ? `coût inconnu pour ${kwh1(d.maison.kwh)}`

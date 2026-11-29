@@ -7,6 +7,7 @@ Sauté si Node n'est pas installé.
 from __future__ import annotations
 
 import json
+from html import unescape
 import re
 import shutil
 import subprocess
@@ -50,9 +51,24 @@ def _jour(cpt, appareils) -> dict:
     return r
 
 
+def _jour_partiel() -> dict:
+    """Jour passé arrêté à 18 h (statistiques plus compilées) : pas « Aujourd'hui »."""
+    r = calculer_jour(
+        JOUR, PARIS, compteurs(), APPAREILS, mesure_26_11(), {}, 15.0, None,
+        datetime(2026, 11, 26, 18, tzinfo=PARIS),
+    )
+    r["veille"] = VEILLE
+    return r
+
+
+def _quatorze() -> list[Appareil]:
+    """Quatorze appareils mesurés (comme chez l'utilisateur)."""
+    return [Appareil(f"a{i:02d}", f"Appareil {i:02d}", APPAREILS[i % 5].stat_energie) for i in range(14)]
+
+
 def _texte(html: str) -> str:
     """Texte visible : balises retirées, espaces insécables normalisés."""
-    texte = re.sub(r"<[^>]+>", " ", html)
+    texte = unescape(re.sub(r"<[^>]+>", " ", html))
     texte = texte.replace(" ", " ").replace(" ", " ")
     return re.sub(r"\s+", " ", texte)
 
@@ -63,6 +79,8 @@ def rendu(tmp_path_factory) -> dict:
     donnees = {
         "jour": _jour(compteurs(), [*APPAREILS, PISCINE]),
         "inconnu": _jour(sans_cout, APPAREILS),
+        "partiel": _jour_partiel(),
+        "nombreux": _jour(compteurs(), _quatorze()),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
         else None,
@@ -207,3 +225,16 @@ def test_filtre_appareil(rendu):
 
 def test_clic_jour(rendu):
     assert rendu["moisClic"]["calls"][-1] == {"type": "energy_cost/day", "date": "2026-11-03"}
+
+
+def test_jour_passe_partiel_pas_aujourdhui(rendu):
+    entete = re.search(r"<h1>(.*?)</h1>", rendu["partiel"]["html"]).group(1)
+    assert "Aujourd'hui" not in _texte(entete)
+    assert "Jeudi 26 novembre jusqu'à 18" in _texte(entete)
+
+
+def test_quatorze_couleurs_distinctes(rendu):
+    tableau = rendu["nombreux"]["html"].split('aria-label="Coût par appareil"')[1]
+    couleurs = re.findall(r'class="pastille" style="background:(#[0-9a-fA-F]{6})"', tableau)
+    assert len(couleurs) == 14
+    assert len(set(couleurs)) == 14

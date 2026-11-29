@@ -91,6 +91,8 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
   result.jour = etat(jour);
 
   result.inconnu = etat(await ouvrir(repondre(donnees.inconnu, donnees.mois)));
+  result.partiel = etat(await ouvrir(repondre(donnees.partiel, donnees.mois)));
+  result.nombreux = etat(await ouvrir(repondre(donnees.nombreux, donnees.mois)));
 
   const kwh = await ouvrir(repondre(donnees.jour, donnees.mois));
   declencher(kwh.el, 'click', 'unite', 'kwh');
