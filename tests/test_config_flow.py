@@ -36,9 +36,13 @@ def _stat(statistic_id: str, unit_class: str | None = "energy", has_sum: bool = 
     }
 
 
+GAZ = "sensor.energie_quotidienne_gazpar"
+
 STATS = [
     _stat(ROUGE_HP),
     _stat(f"{ROUGE_HP}_cost", unit_class=None),
+    _stat(GAZ),
+    _stat(f"{GAZ}_cost", unit_class=None),
     _stat("sensor.ryzen_energy"),
     _stat(PISCINE),
     _stat("sensor.temperature", unit_class="temperature", has_sum=False),
@@ -91,9 +95,10 @@ async def test_creation_avec_compteurs_proposes(hass: HomeAssistant) -> None:
     assert result["step_id"] == "user"
     schema = result["data_schema"].schema
     cle = next(iter(schema))
+    # Le gaz a aussi un coût : proposé, mais pas coché (période indevinable).
     assert cle.default() == [ROUGE_HP]
     options = schema[cle].config["options"]
-    assert [o["value"] for o in options] == [ROUGE_HP]
+    assert [o["value"] for o in options] == [ROUGE_HP, GAZ]
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"compteurs": [ROUGE_HP]}

@@ -132,16 +132,23 @@ class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_periodes()
 
         stats = await _statistiques(self.hass)
+        # Index téléinfo (période devinable) en tête et cochés ; les autres
+        # statistiques avec un coût (le gaz, par exemple) sont proposées sans être
+        # cochées, pour ne pas les ajouter à l'électricité de la maison.
         proposes = sorted(
-            sid
-            for sid, ligne in stats.items()
-            if _est_energie(ligne) and f"{sid}{SUFFIXE_COUT}" in stats
+            (
+                sid
+                for sid, ligne in stats.items()
+                if _est_energie(ligne) and f"{sid}{SUFFIXE_COUT}" in stats
+            ),
+            key=lambda sid: (_deviner_periode(sid) is None, sid),
         )
         if not proposes:
             return self.async_create_entry(title=TITRE, data={})
+        coches = [sid for sid in proposes if _deviner_periode(sid) is not None]
         schema = vol.Schema(
             {
-                vol.Optional(CONF_COMPTEURS, default=proposes): selector.SelectSelector(
+                vol.Optional(CONF_COMPTEURS, default=coches): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[{"value": sid, "label": sid} for sid in proposes],
                         multiple=True,

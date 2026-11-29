@@ -38,7 +38,6 @@ async def test_panneau_enregistre(hass, mock_entry):
     assert kwargs["require_admin"] is False
     manifest = json.loads((JS.parent.parent / "manifest.json").read_text(encoding="utf-8"))
     assert kwargs["module_url"] == f"/energy_cost_static/{JS_FILENAME}?v={manifest['version']}"
-    assert "?v=0.1.0" in kwargs["module_url"]
     # Aucun identifiant d'entité dans la configuration du panneau.
     assert "sensor." not in json.dumps(kwargs.get("config") or {})
 

@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.1.1] - 2026-11-29
+
+### Corrigé
+
+- Assistant de configuration : seules les statistiques dont la période se devine (index de la téléinfo) sont cochées d'office. Les autres statistiques qui ont un coût, comme un compteur de gaz, restent proposées mais décochées : cochées par mégarde, elles s'ajoutaient à l'électricité de la maison.
+
 ## [0.1.0] - 2026-11-29
 
 ### Ajouté
