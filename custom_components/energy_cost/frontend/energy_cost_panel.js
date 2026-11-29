@@ -1,0 +1,605 @@
+// Panneau Energy Cost : consommation et coût de la maison et de chaque appareil.
+// Web Component sans dépendance. Il n'affiche que ce que renvoient les
+// commandes WebSocket `energy_cost/day` et `energy_cost/month`.
+(() => {
+'use strict';
+
+if (customElements.get('energy-cost-panel')) return;
+
+// Périodes Tempo : foncé pour HP, clair pour HC ; bandes translucides
+// pour rester lisibles en thème clair comme en thème sombre.
+const PERIODES = {
+  base: { nom: 'Base', phrase: 'en Base', couleur: '#78909c', bande: 'rgba(120,144,156,0.10)' },
+  bleu_hc: { nom: 'Bleu HC', phrase: 'creuses bleues', couleur: '#9db8ee', bande: 'rgba(31,79,191,0.06)' },
+  bleu_hp: { nom: 'Bleu HP', phrase: 'pleines bleues', couleur: '#1f4fbf', bande: 'rgba(31,79,191,0.12)' },
+  blanc_hc: { nom: 'Blanc HC', phrase: 'creuses blanches', couleur: '#d4d8de', bande: 'rgba(123,130,141,0.06)' },
+  blanc_hp: { nom: 'Blanc HP', phrase: 'pleines blanches', couleur: '#7b828d', bande: 'rgba(123,130,141,0.13)' },
+  rouge_hc: { nom: 'Rouge HC', phrase: 'creuses rouges', couleur: '#f0a3a3', bande: 'rgba(210,43,43,0.06)' },
+  rouge_hp: { nom: 'Rouge HP', phrase: 'pleines rouges', couleur: '#d22b2b', bande: 'rgba(210,43,43,0.12)' },
+};
+const COULEURS_JOUR = ['bleu', 'blanc', 'rouge'];
+// Appareils : palette distincte des périodes, différenciée aussi par la clarté.
+const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#c0ca33', '#00838f', '#f06292'];
+const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
+
+/* ------------------------------------------------------------- formats */
+
+const nf = (x, d) => Number(x).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const euros = (x, d = 2) => (x == null ? '—' : `${nf(x, d)} €`);
+const kwh1 = (x) => `${nf(x, 1)} kWh`;
+const pourcent = (p) => {
+  if (p == null) return '';
+  if (p > 0 && p < 0.005) return '< 1 %';
+  return `${Math.round(p * 100)} %`;
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* --------------------------------------------------------------- dates */
+
+const parse = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+const iso = (dt) => dt.toISOString().slice(0, 10);
+const ajouterJours = (s, n) => {
+  const d = parse(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return iso(d);
+};
+const libelleJour = (s) => cap(parse(s).toLocaleDateString('fr-FR', {
+  weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC',
+}));
+const libelleDate = (s, annee = true) => parse(s).toLocaleDateString('fr-FR', {
+  day: 'numeric', month: 'long', ...(annee ? { year: 'numeric' } : {}), timeZone: 'UTC',
+});
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
+  'septembre', 'octobre', 'novembre', 'décembre'];
+
+/* ---------------------------------------------------------------- style */
+
+const STYLE = `
+  :host { display: block; min-height: 100%; box-sizing: border-box;
+    color: var(--primary-text-color); background: var(--primary-background-color);
+    font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; }
+  * { box-sizing: border-box; }
+  .barre { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px;
+    background: var(--app-header-background-color, var(--card-background-color));
+    color: var(--app-header-text-color, var(--primary-text-color));
+    border-bottom: 1px solid var(--divider-color); font-size: 20px; }
+  nav { display: flex; gap: 8px; padding: 0 16px; background: var(--card-background-color);
+    border-bottom: 1px solid var(--divider-color); }
+  nav button { min-height: 48px; padding: 0 16px; border: 0; background: none; cursor: pointer;
+    color: var(--secondary-text-color); font: inherit; border-bottom: 2px solid transparent; }
+  nav button[aria-current="page"] { color: var(--primary-text-color); font-weight: 500;
+    border-bottom-color: var(--primary-color); }
+  main { max-width: 1360px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+  .outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .nav-date { display: flex; align-items: center; gap: 4px; }
+  .rond { width: 44px; height: 44px; border: 1px solid var(--divider-color); border-radius: 22px; cursor: pointer;
+    background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-size: 18px; }
+  .pilule { min-height: 44px; padding: 0 16px; border: 1px solid var(--divider-color); border-radius: 22px;
+    cursor: pointer; background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+  .titre-date { min-width: 200px; text-align: center; font-size: 16px; font-weight: 500; }
+  .bascule { display: flex; border: 1px solid var(--divider-color); border-radius: 22px; overflow: hidden; }
+  .bascule button { min-width: 64px; min-height: 40px; border: 0; cursor: pointer; font: inherit; font-weight: 500;
+    background: var(--card-background-color); color: var(--primary-text-color); }
+  .bascule button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  h1 { margin: 0; font-size: 28px; font-weight: 400; line-height: 1.25; }
+  h1 strong { font-weight: 700; }
+  .lede { margin: 6px 0 0; font-size: 16px; color: var(--secondary-text-color); line-height: 1.5; max-width: 860px; }
+  .colonnes { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .carte { background: var(--card-background-color); border: 1px solid var(--divider-color);
+    border-radius: var(--ha-card-border-radius, 12px); padding: 20px; min-width: 0; }
+  .graphique { flex: 999 1 620px; display: flex; flex-direction: column; gap: 12px; }
+  .tableau { flex: 1 1 380px; }
+  h2 { margin: 0; font-size: 16px; font-weight: 500; }
+  .entete-carte { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .discret { font-size: 13px; color: var(--secondary-text-color); }
+  .zone { display: flex; gap: 8px; }
+  .axe { position: relative; width: 56px; height: 350px; flex: none; }
+  .axe span { position: absolute; right: 0; font-size: 12px; color: var(--secondary-text-color);
+    font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateY(50%); }
+  .trace { flex: 1; min-width: 0; }
+  .plan { position: relative; height: 350px; }
+  .bandes, .barres, .heures { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  .bandes { position: absolute; inset: 0; }
+  .bande { padding: 6px 6px; font-size: 12px; line-height: 1.3; border-top: 4px solid; overflow: hidden; }
+  .bande strong { font-weight: 500; }
+  .grille { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--divider-color); }
+  .barres { position: absolute; left: 0; right: 0; bottom: 0; height: 300px; gap: 3px;
+    border-bottom: 1px solid var(--secondary-text-color); }
+  .barre-h { height: 100%; padding: 0 2px; border: 0; border-radius: 4px 4px 0 0; cursor: pointer;
+    display: flex; flex-direction: column-reverse; background: transparent; }
+  .barre-h[aria-pressed="true"] { background: rgba(127,127,127,0.18); }
+  .barre-h span { display: block; flex: none; }
+  .heures { gap: 3px; margin-top: 6px; }
+  .heures span { font-size: 12px; color: var(--secondary-text-color); text-align: center; font-variant-numeric: tabular-nums; }
+  .legende { display: none; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--secondary-text-color); }
+  .legende span { display: inline-flex; align-items: center; gap: 6px; }
+  .pastille { width: 12px; height: 12px; border-radius: 3px; flex: none; display: inline-block; }
+  .detail { border-top: 1px solid var(--divider-color); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .detail .parts { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  .detail .parts span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+  .detail b { font-weight: 500; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  thead th { color: var(--secondary-text-color); font-size: 12px; font-weight: 500; text-align: right; padding: 0 8px 8px; }
+  thead th:first-child { text-align: left; padding-left: 0; }
+  tbody tr, tfoot tr:first-child { border-top: 1px solid var(--divider-color); }
+  tfoot tr:first-child { border-top-width: 2px; }
+  th[scope="row"] { text-align: left; font-weight: 400; padding: 10px 8px 10px 0; }
+  td { text-align: right; padding: 10px 8px; }
+  td.eur { font-weight: 500; }
+  .nom { display: inline-flex; align-items: center; gap: 8px; }
+  .part { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+  .jauge { width: 48px; height: 6px; background: var(--divider-color); border-radius: 3px; overflow: hidden; display: inline-block; }
+  .jauge i { display: block; height: 100%; background: #78909c; }
+  .absent { color: var(--warning-color, #b26a00); font-size: 13px; }
+  .muet { color: var(--secondary-text-color); }
+  .notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px;
+    font-size: 13px; color: var(--secondary-text-color); line-height: 1.5; max-width: 900px; }
+  .erreur { color: var(--error-color); }
+  .mois-ligne { display: grid; grid-template-columns: 88px minmax(0, 1fr) 72px minmax(60px, 140px) 72px 72px;
+    align-items: center; gap: 12px; min-height: 46px; padding: 0 8px; border: 0; border-top: 1px solid var(--divider-color);
+    width: 100%; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+    font-variant-numeric: tabular-nums; }
+  .mois-ligne.rouge { font-weight: 700; background: rgba(210,43,43,0.06); }
+  .ruban { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 1px; height: 14px; }
+  .ruban i { display: block; }
+  .cout-barre { height: 8px; background: var(--divider-color); border-radius: 4px; overflow: hidden; }
+  .cout-barre i { display: block; height: 100%; background: var(--primary-color); }
+  .droite { text-align: right; }
+  select { min-height: 44px; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 8px;
+    background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+  .petit { display: block; font-size: 11px; color: var(--secondary-text-color); font-weight: 400; }
+  @media (max-width: 600px) {
+    main { padding: 12px 16px 24px; gap: 16px; }
+    h1 { font-size: 22px; }
+    .lede { font-size: 15px; }
+    .graphique, .tableau { flex-basis: 100%; }
+    .carte { padding: 12px 14px; }
+    .axe { width: 44px; }
+    .bande .texte { display: none; }
+    .legende { display: flex; }
+    .titre-date { min-width: 0; }
+    .mois-ligne { grid-template-columns: 64px minmax(0, 1fr) 64px; }
+    .mois-ligne .large { display: none; }
+  }
+  :host([narrow]) .legende { display: flex; }
+  :host([narrow]) .bande .texte { display: none; }
+`;
+
+/* -------------------------------------------------------------- panneau */
+
+class EnergyCostPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._hass = null;
+    this._vue = 'jour';
+    this._date = null;
+    this._mois = null;
+    this._unite = 'eur';
+    this._heure = null;
+    this._jour = null;
+    this._donneesMois = null;
+    this._filtre = 'maison';
+    this._erreur = null;
+    this._chargement = false;
+    this._jeton = 0;
+    this.shadowRoot.addEventListener('click', (ev) => this._surClic(ev));
+    this.shadowRoot.addEventListener('change', (ev) => this._surChangement(ev));
+  }
+
+  set hass(hass) {
+    const premier = !this._hass;
+    this._hass = hass;
+    const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
+    if (menu) menu.hass = hass;
+    if (premier) {
+      this._date = this._aujourdhui();
+      this._charger();
+    }
+  }
+  get hass() { return this._hass; }
+  set narrow(v) {
+    this._narrow = !!v;
+    this.toggleAttribute('narrow', !!v);
+    const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
+    if (menu) menu.narrow = !!v;
+  }
+  set panel(v) { this._panel = v; }
+  set route(v) { this._route = v; }
+
+  connectedCallback() {
+    // La journée en cours se complète d'heure en heure : on la relit.
+    this._minuterie = setInterval(() => {
+      if (this._vue === 'jour' && this._jour && this._jour.jusqu_a != null) this._charger();
+    }, 15 * 60 * 1000);
+  }
+  disconnectedCallback() { clearInterval(this._minuterie); }
+
+  _aujourdhui() {
+    const tz = this._hass && this._hass.config && this._hass.config.time_zone;
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+    } catch (e) {
+      return iso(new Date());
+    }
+  }
+
+  /* --------------------------------------------------------- données */
+
+  async _charger() {
+    if (!this._hass) return;
+    const jeton = ++this._jeton;
+    this._chargement = true;
+    this._erreur = null;
+    this._rendre();
+    try {
+      if (this._vue === 'jour') {
+        const r = await this._hass.callWS({ type: 'energy_cost/day', date: this._date });
+        if (jeton !== this._jeton) return;
+        this._jour = r;
+        this._date = r.date;
+        this._heure = null;
+      } else {
+        const [annee, mois] = this._mois;
+        const r = await this._hass.callWS({ type: 'energy_cost/month', year: annee, month: mois });
+        if (jeton !== this._jeton) return;
+        this._donneesMois = r;
+      }
+    } catch (e) {
+      if (jeton !== this._jeton) return;
+      this._erreur = (e && (e.message || e.code)) || String(e);
+    }
+    this._chargement = false;
+    this._rendre();
+  }
+
+  /* --------------------------------------------------------- actions */
+
+  _surClic(ev) {
+    const cible = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
+    if (!cible) return;
+    const action = cible.dataset.action;
+    const valeur = cible.dataset.valeur;
+    if (action === 'vue') {
+      if (valeur === this._vue) return;
+      this._vue = valeur;
+      if (valeur === 'mois') {
+        const d = parse(this._date || this._aujourdhui());
+        this._mois = [d.getUTCFullYear(), d.getUTCMonth() + 1];
+      }
+      this._charger();
+    } else if (action === 'precedent' || action === 'suivant') {
+      const pas = action === 'precedent' ? -1 : 1;
+      if (this._vue === 'jour') {
+        this._date = ajouterJours(this._date, pas);
+      } else {
+        const [a, m] = this._mois;
+        const n = a * 12 + (m - 1) + pas;
+        this._mois = [Math.floor(n / 12), (n % 12) + 1];
+      }
+      this._charger();
+    } else if (action === 'aujourdhui') {
+      this._date = this._aujourdhui();
+      const d = parse(this._date);
+      this._mois = [d.getUTCFullYear(), d.getUTCMonth() + 1];
+      this._charger();
+    } else if (action === 'unite') {
+      this._unite = valeur === 'kwh' ? 'kwh' : 'eur';
+      this._rendre();
+    } else if (action === 'heure') {
+      this._heure = Number(valeur);
+      this._rendre();
+    } else if (action === 'ouvrir') {
+      this._vue = 'jour';
+      this._date = valeur;
+      this._charger();
+    }
+  }
+
+  _surChangement(ev) {
+    const t = ev.target;
+    if (t && t.dataset && t.dataset.action === 'filtre') {
+      this._filtre = t.value;
+      this._rendre();
+    }
+  }
+
+  /* ------------------------------------------------------------ rendu */
+
+  _rendre() {
+    let contenu;
+    if (this._erreur) {
+      contenu = `<p class="erreur">Données indisponibles : ${esc(this._erreur)}</p>`;
+    } else if (this._vue === 'jour') {
+      contenu = this._jour ? this._rendreJour(this._jour) : '<p class="muet">Chargement…</p>';
+    } else {
+      contenu = this._donneesMois ? this._rendreMois(this._donneesMois) : '<p class="muet">Chargement…</p>';
+    }
+    this.shadowRoot.innerHTML = `
+      <style>${STYLE}</style>
+      <div class="barre"><ha-menu-button></ha-menu-button><span>Energy Cost</span></div>
+      <nav aria-label="Vues">
+        <button type="button" data-action="vue" data-valeur="jour" ${this._vue === 'jour' ? 'aria-current="page"' : ''}>Jour</button>
+        <button type="button" data-action="vue" data-valeur="mois" ${this._vue === 'mois' ? 'aria-current="page"' : ''}>Mois</button>
+      </nav>
+      <main aria-busy="${this._chargement}">
+        ${this._rendreOutils()}
+        ${contenu}
+      </main>`;
+    const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
+    if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
+  }
+
+  _rendreOutils() {
+    let titre;
+    if (this._vue === 'jour') {
+      titre = this._date ? `${libelleJour(this._date)} ${parse(this._date).getUTCFullYear()}` : '';
+    } else {
+      titre = this._mois ? `${cap(MOIS[this._mois[1] - 1])} ${this._mois[0]}` : '';
+    }
+    const unite = this._vue === 'jour' ? `
+      <div class="bascule" role="group" aria-label="Unité du graphique">
+        <button type="button" data-action="unite" data-valeur="eur" aria-pressed="${this._unite === 'eur'}">€</button>
+        <button type="button" data-action="unite" data-valeur="kwh" aria-pressed="${this._unite === 'kwh'}">kWh</button>
+      </div>` : this._rendreFiltre();
+    const quoi = this._vue === 'jour' ? 'Jour' : 'Mois';
+    return `
+      <div class="outils">
+        <div class="nav-date">
+          <button type="button" class="rond" data-action="precedent" aria-label="${quoi} précédent">‹</button>
+          <div class="titre-date">${esc(titre)}</div>
+          <button type="button" class="rond" data-action="suivant" aria-label="${quoi} suivant">›</button>
+          <button type="button" class="pilule" data-action="aujourdhui">Aujourd'hui</button>
+        </div>
+        ${unite}
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------- jour */
+
+  _couleursAppareils(appareils) {
+    const noms = appareils.map((a) => a.nom).slice().sort((a, b) => a.localeCompare(b, 'fr'));
+    const couleurs = {};
+    for (const a of appareils) couleurs[a.id] = PALETTE[noms.indexOf(a.nom) % PALETTE.length];
+    return couleurs;
+  }
+
+  _rendreJour(d) {
+    const sansDonnees = !d.heures.length || (d.maison.kwh === 0 && d.heures.every((h) => h.periode == null));
+    if (sansDonnees) {
+      return `<section><h1>${esc(libelleJour(d.date))} : aucune mesure ce jour-là.</h1></section>`;
+    }
+    const couleurs = this._couleursAppareils(d.appareils);
+    return `
+      <section>${this._enteteJour(d)}</section>
+      <div class="colonnes">
+        ${this._graphique(d, couleurs)}
+        ${this._tableauJour(d, couleurs)}
+      </div>
+      ${this._notesJour(d)}`;
+  }
+
+  _enteteJour(d) {
+    const debut = d.jusqu_a != null ? `Aujourd'hui jusqu'à ${d.jusqu_a} h` : libelleJour(d.date);
+    const couleur = COULEURS_JOUR.includes(d.couleur) ? `, jour ${d.couleur}` : '';
+    const cout = d.maison.eur == null
+      ? `coût inconnu pour ${kwh1(d.maison.kwh)}`
+      : `<strong>${euros(d.maison.eur)}</strong> pour ${kwh1(d.maison.kwh)}`;
+    const phrases = [];
+    if (d.maison.eur && d.periodes.length > 1) {
+      const lourde = d.periodes.find((p) => p.eur != null && p.eur > d.maison.eur / 2);
+      if (lourde && PERIODES[lourde.periode]) {
+        const n = d.heures.filter((h) => h.periode === lourde.periode).length;
+        phrases.push(`Les ${n} heures ${PERIODES[lourde.periode].phrase} ont coûté ${euros(lourde.eur)}, `
+          + `${Math.round((lourde.eur / d.maison.eur) * 100)} % de la journée.`);
+      }
+    }
+    const v = d.veille;
+    if (v && v.kwh > 0) {
+      const cv = COULEURS_JOUR.includes(v.couleur) ? `, jour ${v.couleur}` : '';
+      phrases.push(v.eur == null
+        ? `La veille${cv}, ${kwh1(v.kwh)}, coût inconnu.`
+        : `La veille${cv}, ${kwh1(v.kwh)} avaient coûté ${euros(v.eur)}.`);
+    }
+    return `<h1>${esc(debut)}${couleur} : ${cout}.</h1>`
+      + (phrases.length ? `<p class="lede">${phrases.join(' ')}</p>` : '');
+  }
+
+  _valeurs(h, d) {
+    // Segments d'une heure : appareils mesurés, puis non mesuré en haut.
+    const eur = this._unite === 'eur';
+    const segs = d.appareils.filter((a) => !a.sans_mesure && h.appareils[a.id]).map((a) => {
+      const v = h.appareils[a.id];
+      return { id: a.id, nom: a.nom, v: (eur ? v.eur : v.kwh) || 0 };
+    });
+    segs.push({ id: null, nom: 'Non mesuré', v: (eur ? h.non_mesure_eur : h.non_mesure_kwh) || 0 });
+    return segs;
+  }
+
+  _graphique(d, couleurs) {
+    const eur = this._unite === 'eur';
+    const n = d.jusqu_a != null ? Math.max(24, d.heures.length) : d.heures.length;
+    const totaux = d.heures.map((h) => this._valeurs(h, d).reduce((s, x) => s + x.v, 0));
+    const max = Math.max(...totaux, eur ? 0.1 : 0.5);
+    const pas = pasRond(max / 4);
+    const haut = Math.ceil(max / pas) * pas;
+    const ticks = [];
+    for (let v = 0; v <= haut + 1e-9; v += pas) ticks.push(v);
+
+    let choisie = this._heure;
+    if (choisie == null || choisie >= d.heures.length) {
+      choisie = 0;
+      d.heures.forEach((h, i) => {
+        const a = eur ? (h.maison_eur || 0) : h.maison_kwh;
+        const b = eur ? (d.heures[choisie].maison_eur || 0) : d.heures[choisie].maison_kwh;
+        if (a > b) choisie = i;
+      });
+    }
+
+    const bandes = groupes(d.heures).map((g) => {
+      const p = PERIODES[g.periode];
+      if (!p) return `<div class="bande" style="grid-column:${g.debut + 1} / ${g.fin + 2};border-top-color:transparent"></div>`;
+      const prix = g.prix == null ? 'prix inconnu' : (g.fin - g.debut >= 2 ? `${nf(g.prix, 3)} €/kWh` : `${nf(g.prix, 3)} €`);
+      return `<div class="bande" style="grid-column:${g.debut + 1} / ${g.fin + 2};background:${p.bande};border-top-color:${p.couleur}">`
+        + `<span class="texte"><strong>${p.nom}</strong><br>${prix}</span></div>`;
+    }).join('');
+
+    const barres = d.heures.map((h, i) => {
+      const segs = this._valeurs(h, d).map((s) => {
+        const fond = s.id == null ? HACHURES : couleurs[s.id];
+        return `<span style="height:${(s.v / haut) * 100}%;background:${fond}"></span>`;
+      }).join('');
+      const p = PERIODES[h.periode];
+      const total = eur ? euros(h.maison_eur) : `${nf(h.maison_kwh, 2)} kWh`;
+      return `<button type="button" class="barre-h" data-action="heure" data-valeur="${i}" aria-pressed="${i === choisie}"`
+        + ` aria-label="${h.heure} h à ${(h.heure + 1) % 24} h${p ? `, ${p.nom}` : ''} : ${total}">${segs}</button>`;
+    }).join('');
+
+    const grilles = ticks.map((t) => `<div class="grille" style="bottom:${(t / haut) * 300}px"></div>`).join('');
+    const axe = ticks.map((t) => `<span style="bottom:${(t / haut) * 300}px">${eur ? `${nf(t, 2)} €` : `${nf(t, 1)} kWh`}</span>`).join('');
+    const heures = d.heures.map((h, i) => `<span>${i % 3 === 0 ? h.heure : ''}</span>`).join('');
+    const vues = new Set();
+    const legende = groupes(d.heures).filter((g) => PERIODES[g.periode] && !vues.has(g.periode) && vues.add(g.periode))
+      .map((g) => `<span><i class="pastille" style="background:${PERIODES[g.periode].couleur}"></i>${PERIODES[g.periode].nom}`
+        + `${g.prix == null ? '' : ` ${nf(g.prix, 3)} €`}</span>`).join('');
+
+    return `
+      <section class="carte graphique" aria-label="Graphique heure par heure">
+        <div class="entete-carte">
+          <h2>${eur ? 'Coût heure par heure' : 'Consommation heure par heure'}</h2>
+          <span class="discret">Touchez une heure pour son détail</span>
+        </div>
+        <div class="legende">${legende}</div>
+        <div class="zone">
+          <div class="axe" aria-hidden="true">${axe}</div>
+          <div class="trace" style="--n:${n}">
+            <div class="plan">
+              <div class="bandes" aria-hidden="true">${bandes}</div>
+              ${grilles}
+              <div class="barres">${barres}</div>
+            </div>
+            <div class="heures" aria-hidden="true">${heures}</div>
+          </div>
+        </div>
+        ${this._detail(d, d.heures[choisie], couleurs)}
+      </section>`;
+  }
+
+  _detail(d, h, couleurs) {
+    if (!h) return '';
+    const eur = this._unite === 'eur';
+    const p = PERIODES[h.periode];
+    let prix = h.prix == null ? 'prix inconnu' : `${nf(h.prix, 3)} €/kWh`;
+    if (h.prix != null && h.prix_source === 'repris' && h.prix_repris_du) prix += ` (repris du ${libelleDate(h.prix_repris_du)})`;
+    const parts = this._valeurs(h, d).map((s) => {
+      const fond = s.id == null ? HACHURES : couleurs[s.id];
+      const v = eur ? euros(s.v) : `${nf(s.v, 2)} kWh`;
+      return `<span><i class="pastille" style="background:${fond}"></i>${esc(s.nom)} <b>${v}</b></span>`;
+    }).join('');
+    const hors = h.hors_reseau_kwh > 0
+      ? `<span>Hors réseau (batterie, solaire) <b>−${eur ? euros(h.hors_reseau_eur) : `${nf(h.hors_reseau_kwh, 2)} kWh`}</b></span>` : '';
+    return `
+      <div class="detail" aria-live="polite">
+        <div><strong>${h.heure} h – ${(h.heure + 1) % 24} h : ${euros(h.maison_eur)} pour ${nf(h.maison_kwh, 2)} kWh</strong>
+          <span class="muet">${p ? `${p.nom}, ` : ''}${prix}</span></div>
+        <div class="parts">${parts}${hors}</div>
+      </div>`;
+  }
+
+  _tableauJour(d, couleurs) {
+    const lignes = [];
+    for (const a of d.appareils.filter((x) => !x.sans_mesure)) {
+      lignes.push(ligneTableau(`<i class="pastille" style="background:${couleurs[a.id]}"></i>${esc(a.nom)}`,
+        a.kwh, a.eur, a.part));
+    }
+    lignes.push(ligneTableau(`<i class="pastille" style="background:${HACHURES}"></i>Non mesuré`,
+      d.non_mesure.kwh, d.non_mesure.eur, d.non_mesure.part));
+    if (d.hors_reseau.kwh > 0.0005) {
+      lignes.push(`<tr><th scope="row"><span class="nom">Hors réseau (batterie, solaire)</span></th>`
+        + `<td>−${nf(d.hors_reseau.kwh, 2)}</td><td class="eur">${d.hors_reseau.eur == null ? '—' : `−${nf(d.hors_reseau.eur, 2)}`}</td><td></td></tr>`);
+    }
+    for (const a of d.appareils.filter((x) => x.sans_mesure)) {
+      lignes.push(`<tr><th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
+        + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`);
+    }
+    const abonnement = d.abonnement_jour == null ? 'à saisir' : `${euros(d.abonnement_jour)} par jour`;
+    return `
+      <section class="carte tableau" aria-label="Coût par appareil">
+        <h2 style="margin-bottom:12px">Ce que chaque appareil a coûté</h2>
+        <table>
+          <thead><tr><th scope="col">Appareil</th><th scope="col">kWh</th><th scope="col">€</th><th scope="col">Part</th></tr></thead>
+          <tbody>${lignes.join('')}</tbody>
+          <tfoot>
+            <tr><th scope="row"><strong>Maison</strong></th><td>${nf(d.maison.kwh, 2)}</td>
+              <td class="eur"><strong>${d.maison.eur == null ? '—' : nf(d.maison.eur, 2)}</strong></td><td></td></tr>
+            <tr class="muet"><th scope="row">Abonnement</th><td colspan="3">${abonnement}</td></tr>
+          </tfoot>
+        </table>
+      </section>`;
+  }
+
+  _depuis(derniere, jour) {
+    if (!derniere) return 'jamais mesuré';
+    const tz = this._hass && this._hass.config && this._hass.config.time_zone;
+    const quand = new Date(derniere);
+    const mois = quand.toLocaleDateString('fr-FR', { month: 'long', timeZone: tz || undefined });
+    const annee = Number(quand.toLocaleDateString('fr-FR', { year: 'numeric', timeZone: tz || undefined }));
+    return `aucune mesure depuis ${mois}${annee !== parse(jour).getUTCFullYear() ? ` ${annee}` : ''}`;
+  }
+
+  _notesJour(d) {
+    const notes = [];
+    const repris = [...new Set(d.heures.filter((h) => h.prix_source === 'repris' && h.prix_repris_du).map((h) => h.prix_repris_du))];
+    if (repris.length) notes.push(`Prix repris du ${repris.map((x) => libelleDate(x)).join(', ')} pour les heures sans relevé.`);
+    for (const s of d.sauts) notes.push(`Saut de compteur écarté (${nf(s.valeur, 0)} kWh).`);
+    notes.push('Chaque heure est comptée au prix de sa période. « Non mesuré », c\'est la maison moins les appareils mesurés.');
+    return `<ul class="notes">${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  }
+
+  /* ------------------------------------------------------------- mois */
+
+  _rendreFiltre() { return ''; }
+
+  _rendreMois() { return ''; }
+}
+
+/* -------------------------------------------------------------- outils */
+
+function pasRond(x) {
+  const p = 10 ** Math.floor(Math.log10(x));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= x) return m * p;
+  return 10 * p;
+}
+
+// Heures consécutives de même période : début, fin (indices) et prix.
+function groupes(heures) {
+  const out = [];
+  heures.forEach((h, i) => {
+    const dernier = out[out.length - 1];
+    if (dernier && dernier.periode === h.periode) {
+      dernier.fin = i;
+      if (dernier.prix == null && h.prix != null) dernier.prix = h.prix;
+    } else {
+      out.push({ periode: h.periode, debut: i, fin: i, prix: h.prix });
+    }
+  });
+  return out;
+}
+
+function ligneTableau(nom, kwh, eur, part) {
+  const jauge = part != null && part >= 0.05
+    ? `<span class="jauge"><i style="width:${Math.round(part * 100)}%"></i></span>` : '';
+  return `<tr><th scope="row"><span class="nom">${nom}</span></th>`
+    + `<td>${kwh == null ? '—' : nf(kwh, 2)}</td>`
+    + `<td class="eur">${eur == null ? '—' : nf(eur, 2)}</td>`
+    + `<td><span class="part">${pourcent(part)}${jauge}</span></td></tr>`;
+}
+
+customElements.define("energy-cost-panel", EnergyCostPanel);
+})();

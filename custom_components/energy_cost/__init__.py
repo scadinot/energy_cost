@@ -19,6 +19,7 @@ from .const import (
     SOUS_ENTREE_APPAREIL,
     SOUS_ENTREE_COMPTEUR,
 )
+from .frontend import async_register_panel, async_unregister_panel
 from .websocket import async_enregistrer
 
 
@@ -58,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Lit la configuration, installe les commandes WebSocket."""
     entry.runtime_data = EnergyCostData.depuis_entree(entry)
     async_enregistrer(hass)
+    await async_register_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
@@ -68,5 +70,6 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Arrête l'extension."""
+    """Arrête l'extension et retire le panneau."""
+    await async_unregister_panel(hass)
     return True
