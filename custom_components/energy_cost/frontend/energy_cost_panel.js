@@ -19,7 +19,7 @@ const PERIODES = {
 };
 const COULEURS_JOUR = ['bleu', 'blanc', 'rouge'];
 // Appareils : palette distincte des périodes, différenciée aussi par la clarté.
-const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#c0ca33', '#00838f', '#f06292'];
+const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#00838f', '#d81b60', '#827717'];
 const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
 
 /* ------------------------------------------------------------- formats */
@@ -442,7 +442,8 @@ class EnergyCostPanel extends HTMLElement {
       });
     }
 
-    const bandes = groupes(d.heures).map((g) => {
+    const groupesP = groupes(d.heures, prixDesPeriodes(d.periodes));
+    const bandes = groupesP.map((g) => {
       const p = PERIODES[g.periode];
       if (!p) return `<div class="bande" style="grid-column:${g.debut + 1} / ${g.fin + 2};border-top-color:transparent"></div>`;
       const prix = g.prix == null ? 'prix inconnu' : (g.fin - g.debut >= 2 ? `${nf(g.prix, 3)} €/kWh` : `${nf(g.prix, 3)} €`);
@@ -465,7 +466,7 @@ class EnergyCostPanel extends HTMLElement {
     const axe = ticks.map((t) => `<span style="bottom:${(t / haut) * 300}px">${eur ? `${nf(t, 2)} €` : `${nf(t, 1)} kWh`}</span>`).join('');
     const heures = d.heures.map((h, i) => `<span>${i % 3 === 0 ? h.heure : ''}</span>`).join('');
     const vues = new Set();
-    const legende = groupes(d.heures).filter((g) => PERIODES[g.periode] && !vues.has(g.periode) && vues.add(g.periode))
+    const legende = groupesP.filter((g) => PERIODES[g.periode] && !vues.has(g.periode) && vues.add(g.periode))
       .map((g) => `<span><i class="pastille" style="background:${PERIODES[g.periode].couleur}"></i>${PERIODES[g.periode].nom}`
         + `${g.prix == null ? '' : ` ${nf(g.prix, 3)} €`}</span>`).join('');
 
@@ -564,9 +565,125 @@ class EnergyCostPanel extends HTMLElement {
 
   /* ------------------------------------------------------------- mois */
 
-  _rendreFiltre() { return ''; }
+  _rendreFiltre() {
+    const m = this._donneesMois;
+    const appareils = m ? m.appareils : [];
+    if (this._filtre !== 'maison' && !appareils.some((a) => a.id === this._filtre)) this._filtre = 'maison';
+    const options = [{ id: 'maison', nom: 'Maison entière' }, ...appareils].map((a) =>
+      `<option value="${esc(a.id)}"${a.id === this._filtre ? ' selected' : ''}>${esc(a.nom)}</option>`).join('');
+    return `<label class="discret">Afficher <select data-action="filtre" aria-label="Afficher">${options}</select></label>`;
+  }
 
-  _rendreMois() { return ''; }
+  _rendreMois(m) {
+    const nomMois = cap(MOIS[m.mois - 1]);
+    if (!m.jours.length) {
+      return `<section><h1>${nomMois} ${m.annee} : aucune mesure.</h1></section>`;
+    }
+    return `
+      <section>${this._enteteMois(m, nomMois)}</section>
+      <div class="colonnes">
+        ${this._releve(m)}
+        ${this._colonneMois(m)}
+      </div>
+      ${this._notesMois(m)}`;
+  }
+
+  _enteteMois(m, nomMois) {
+    const enCours = m.jours.some((j) => j.en_cours);
+    const cout = m.total.eur == null
+      ? `coût inconnu pour ${nf(m.total.kwh, 0)} kWh`
+      : `<strong>${euros(m.total.eur)}</strong> pour ${nf(m.total.kwh, 0)} kWh`;
+    const debut = enCours ? `${nomMois}, au ${parse(m.jours[0].date).getUTCDate()}` : `${nomMois} ${m.annee}`;
+    const phrases = [];
+    if (m.projection != null) phrases.push(`À ce rythme, le mois finira vers ${euros(m.projection, 0)}.`);
+    const p = m.annee_precedente;
+    if (p) {
+      phrases.push(p.eur == null
+        ? `${nomMois} ${m.annee - 1} : ${nf(p.kwh, 0)} kWh, coût inconnu.`
+        : `${nomMois} ${m.annee - 1} avait coûté ${euros(p.eur)} pour ${nf(p.kwh, 0)} kWh, au tarif de l'époque.`);
+    }
+    return `<h1>${esc(debut)} : ${cout}.</h1>`
+      + (phrases.length ? `<p class="lede">${phrases.join(' ')}</p>` : '');
+  }
+
+  _releve(m) {
+    const filtre = this._filtre;
+    const valeur = (j) => {
+      if (filtre === 'maison') return { kwh: j.kwh, eur: j.eur };
+      return j.appareils[filtre] || { kwh: null, eur: null };
+    };
+    const max = Math.max(...m.jours.map((j) => valeur(j).eur || 0), 0.01);
+    const lignes = m.jours.map((j) => {
+      const v = valeur(j);
+      const d = parse(j.date);
+      const jourSemaine = cap(d.toLocaleDateString('fr-FR', { weekday: 'short', timeZone: 'UTC' }));
+      const rouge = j.couleur === 'rouge';
+      const cases = j.ruban.map((p) => `<i class="case" style="background:${PERIODES[p] ? PERIODES[p].couleur : 'transparent'}"></i>`).join('');
+      const sous = [v.kwh == null ? 'aucune mesure' : `${nf(v.kwh, 1)} kWh`];
+      if (j.en_cours) sous.push('en cours');
+      if (j.sauts) sous.push('saut de compteur écarté');
+      const prixMoyen = filtre === 'maison' && j.prix_moyen != null ? `${nf(j.prix_moyen, 3)} €` : '';
+      const nomsCouleur = j.couleur && COULEURS_JOUR.includes(j.couleur) ? `, jour ${j.couleur}` : '';
+      return `<button type="button" class="mois-ligne${rouge ? ' rouge' : ''}" data-action="ouvrir" data-valeur="${j.date}"`
+        + ` aria-label="Ouvrir le ${d.getUTCDate()}${nomsCouleur}">`
+        + `<span>${jourSemaine} ${d.getUTCDate()}<span class="petit">${sous.join(' · ')}</span></span>`
+        + `<span class="ruban" style="--n:${Math.max(24, j.ruban.length)}" role="img" aria-label="Périodes de la journée">${cases}</span>`
+        + `<span class="droite large">${v.kwh == null ? '' : nf(v.kwh, 1)}</span>`
+        + `<span class="cout-barre large"><i style="width:${((v.eur || 0) / max) * 100}%"></i></span>`
+        + `<span class="droite"><b>${euros(v.eur)}</b></span>`
+        + `<span class="droite large discret">${prixMoyen}</span>`
+        + '</button>';
+    }).join('');
+    const legende = ['bleu', 'blanc', 'rouge'].map((c) =>
+      `<span><i class="pastille" style="background:${PERIODES[`${c}_hp`].couleur}"></i>`
+      + `<i class="pastille" style="background:${PERIODES[`${c}_hc`].couleur}"></i>${cap(c)}</span>`).join('');
+    const titre = filtre === 'maison' ? 'Relevé jour par jour'
+      : `Relevé jour par jour : ${esc((m.appareils.find((a) => a.id === filtre) || {}).nom || '')}`;
+    return `
+      <section class="carte graphique" aria-label="Relevé jour par jour">
+        <div class="entete-carte"><h2>${titre}</h2><span class="discret">Touchez un jour pour l'ouvrir heure par heure</span></div>
+        <div class="legende" style="display:flex">${legende}<span>HP foncé, HC clair</span></div>
+        <div>${lignes}</div>
+      </section>`;
+  }
+
+  _colonneMois(m) {
+    const periodes = m.periodes.map((p) => `<tr><th scope="row"><span class="nom">`
+      + `<i class="pastille" style="background:${PERIODES[p.periode] ? PERIODES[p.periode].couleur : 'transparent'}"></i>`
+      + `${PERIODES[p.periode] ? PERIODES[p.periode].nom : esc(p.periode)}</span></th>`
+      + `<td>${nf(p.kwh, 1)}</td><td class="eur">${euros(p.eur)}</td></tr>`).join('');
+    const appareils = m.appareils.map((a) => (a.sans_mesure
+      ? `<tr><th scope="row">${esc(a.nom)}</th><td colspan="2" class="absent">aucune mesure ce mois-ci</td></tr>`
+      : `<tr><th scope="row">${esc(a.nom)}</th><td>${nf(a.kwh, 1)}</td><td class="eur">${euros(a.eur)}</td></tr>`)).join('');
+    const abonnement = m.abonnement_mois == null ? 'à saisir' : euros(m.abonnement_mois);
+    const hors = m.hors_reseau.kwh > 0.0005
+      ? `<tr><th scope="row">Hors réseau (batterie, solaire)</th><td>−${nf(m.hors_reseau.kwh, 1)}</td>`
+        + `<td class="eur">${m.hors_reseau.eur == null ? '—' : `−${euros(m.hors_reseau.eur)}`}</td></tr>` : '';
+    return `
+      <section class="carte tableau" aria-label="Coût du mois par période et par appareil">
+        <h2 style="margin-bottom:12px">Par période</h2>
+        <table>
+          <thead><tr><th scope="col">Période</th><th scope="col">kWh</th><th scope="col">€</th></tr></thead>
+          <tbody>${periodes}</tbody>
+        </table>
+        <h2 style="margin:20px 0 12px">Par appareil</h2>
+        <table>
+          <thead><tr><th scope="col">Appareil</th><th scope="col">kWh</th><th scope="col">€</th></tr></thead>
+          <tbody>${appareils}
+            <tr><th scope="row">Non mesuré</th><td>${nf(m.non_mesure.kwh, 1)}</td><td class="eur">${euros(m.non_mesure.eur)}</td></tr>
+            ${hors}
+          </tbody>
+          <tfoot><tr class="muet"><th scope="row">Abonnement du mois</th><td colspan="2">${abonnement}</td></tr></tfoot>
+        </table>
+      </section>`;
+  }
+
+  _notesMois(m) {
+    const sauts = m.jours.filter((j) => j.sauts).map((j) => parse(j.date).getUTCDate());
+    const notes = ['Coût des appareils calculé heure par heure, au prix de chaque heure.'];
+    if (sauts.length) notes.unshift(`Saut de compteur écarté le ${sauts.join(', ')}.`);
+    return `<ul class="notes">${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  }
 }
 
 /* -------------------------------------------------------------- outils */
@@ -577,18 +694,32 @@ function pasRond(x) {
   return 10 * p;
 }
 
-// Heures consécutives de même période : début, fin (indices) et prix.
-function groupes(heures) {
+// Prix de chaque période sur la journée, compteur par compteur (€ ÷ kWh).
+function prixDesPeriodes(periodes) {
+  const prix = {};
+  for (const p of periodes || []) if (p.eur != null && p.kwh > 0) prix[p.periode] = p.eur / p.kwh;
+  return prix;
+}
+
+// Heures consécutives de même période : début, fin (indices) et prix. Le prix
+// est celui de la période ; à défaut, la médiane des heures du groupe (les
+// heures de 6 h et 22 h mêlent deux périodes).
+function groupes(heures, prixPeriode = {}) {
   const out = [];
   heures.forEach((h, i) => {
     const dernier = out[out.length - 1];
     if (dernier && dernier.periode === h.periode) {
       dernier.fin = i;
-      if (dernier.prix == null && h.prix != null) dernier.prix = h.prix;
+      dernier.prixHeures.push(h.prix);
     } else {
-      out.push({ periode: h.periode, debut: i, fin: i, prix: h.prix });
+      out.push({ periode: h.periode, debut: i, fin: i, prixHeures: [h.prix] });
     }
   });
+  for (const g of out) {
+    const connus = g.prixHeures.filter((x) => x != null).sort((a, b) => a - b);
+    g.prix = prixPeriode[g.periode] != null ? prixPeriode[g.periode]
+      : (connus.length ? connus[Math.floor(connus.length / 2)] : null);
+  }
   return out;
 }
 

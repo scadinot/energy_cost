@@ -1,0 +1,248 @@
+{
+ "annee": 2026,
+ "mois": 11,
+ "total": {
+  "kwh": 84.73670000000001,
+  "eur": 22.43195825
+ },
+ "projection": 300.40370955000003,
+ "jours_complets": 2,
+ "abonnement_mois": 20.54794520547945,
+ "periodes": [
+  {
+   "periode": "bleu_hc",
+   "kwh": 22.5448,
+   "eur": 2.7775193600000003
+  },
+  {
+   "periode": "bleu_hp",
+   "kwh": 28.765,
+   "eur": 4.297491
+  },
+  {
+   "periode": "blanc_hc",
+   "kwh": 10.1779,
+   "eur": 1.4157458900000002
+  },
+  {
+   "periode": "rouge_hc",
+   "kwh": 2.189,
+   "eur": 0.319594
+  },
+  {
+   "periode": "rouge_hp",
+   "kwh": 21.060000000000002,
+   "eur": 13.621608000000004
+  }
+ ],
+ "appareils": [
+  {
+   "id": "ryzen",
+   "nom": "Ryzen",
+   "kwh": 17.548,
+   "eur": 5.344107619460712,
+   "sans_mesure": false
+  },
+  {
+   "id": "qnap",
+   "nom": "QNAP",
+   "kwh": 9.453999999999999,
+   "eur": 2.5780100002064,
+   "sans_mesure": false
+  },
+  {
+   "id": "autres",
+   "nom": "Freebox, NUC, congélateur",
+   "kwh": 3.9000000000000004,
+   "eur": 1.0714485733263137,
+   "sans_mesure": false
+  },
+  {
+   "id": "irve",
+   "nom": "IRVE",
+   "kwh": 0.819,
+   "eur": 0.24354748689479913,
+   "sans_mesure": false
+  },
+  {
+   "id": "lave_vaisselle",
+   "nom": "Lave-vaisselle",
+   "kwh": 0.915,
+   "eur": 0.1175775,
+   "sans_mesure": false
+  }
+ ],
+ "non_mesure": {
+  "kwh": 52.1007,
+  "eur": 13.077267070111779
+ },
+ "hors_reseau": {
+  "kwh": 0.0,
+  "eur": 0.0
+ },
+ "jours": [
+  {
+   "date": "2026-11-03",
+   "kwh": 17.8829,
+   "eur": 2.40504428,
+   "prix_moyen": 0.13448849347700875,
+   "couleur": "bleu",
+   "ruban": [
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp"
+   ],
+   "sauts": false,
+   "en_cours": true,
+   "appareils": {
+    "ryzen": {
+     "kwh": 3.07,
+     "eur": 0.4324968517884914
+    },
+    "qnap": {
+     "kwh": 1.974,
+     "eur": 0.269584967340591
+    },
+    "autres": {
+     "kwh": 0.78,
+     "eur": 0.1062570567651633
+    },
+    "lave_vaisselle": {
+     "kwh": 0.305,
+     "eur": 0.037576
+    },
+    "irve": {
+     "kwh": 0.119,
+     "eur": 0.016147191601866253
+    }
+   }
+  },
+  {
+   "date": "2026-11-02",
+   "kwh": 33.4269,
+   "eur": 15.356947890000002,
+   "prix_moyen": 0.45941884799368177,
+   "couleur": "rouge",
+   "ruban": [
+    "blanc_hc",
+    "blanc_hc",
+    "blanc_hc",
+    "blanc_hc",
+    "blanc_hc",
+    "blanc_hc",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hp",
+    "rouge_hc",
+    "rouge_hc"
+   ],
+   "sauts": false,
+   "en_cours": false,
+   "appareils": {
+    "ryzen": {
+     "kwh": 7.239,
+     "eur": 3.872123164113071
+    },
+    "qnap": {
+     "kwh": 3.7399999999999998,
+     "eur": 1.782615007009198
+    },
+    "autres": {
+     "kwh": 1.56,
+     "eur": 0.7457582026290394
+    },
+    "irve": {
+     "kwh": 0.35,
+     "eur": 0.1776378276371037
+    },
+    "lave_vaisselle": {
+     "kwh": 0.305,
+     "eur": 0.0424255
+    }
+   }
+  },
+  {
+   "date": "2026-11-01",
+   "kwh": 33.4269,
+   "eur": 4.66996608,
+   "prix_moyen": 0.13970682534126705,
+   "couleur": "bleu",
+   "ruban": [
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hc",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hp",
+    "bleu_hc",
+    "bleu_hc"
+   ],
+   "sauts": false,
+   "en_cours": false,
+   "appareils": {
+    "ryzen": {
+     "kwh": 7.239,
+     "eur": 1.0394876035591492
+    },
+    "qnap": {
+     "kwh": 3.7399999999999998,
+     "eur": 0.525810025856611
+    },
+    "autres": {
+     "kwh": 1.56,
+     "eur": 0.21943331393211102
+    },
+    "irve": {
+     "kwh": 0.35,
+     "eur": 0.04976246765582916
+    },
+    "lave_vaisselle": {
+     "kwh": 0.305,
+     "eur": 0.037576
+    }
+   }
+  }
+ ],
+ "annee_precedente": {
+  "kwh": 1123.442,
+  "eur": 165.78
+ }
+}

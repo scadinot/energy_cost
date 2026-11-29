@@ -80,7 +80,8 @@ async function ouvrir(reponse) {
   await attendre();
   return { el, calls };
 }
-const etat = (o) => ({ html: o.el.shadowRoot.innerHTML, calls: o.calls });
+// Copie des appels : l'état est figé au moment de la photo.
+const etat = (o) => ({ html: o.el.shadowRoot.innerHTML, calls: [...o.calls] });
 const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mois : jour);
 
 (async () => {

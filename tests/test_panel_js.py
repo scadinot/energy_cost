@@ -118,7 +118,10 @@ def test_prix_inconnu(rendu):
 def test_bandes_periodes(rendu):
     t = _texte(rendu["jour"]["html"])
     assert "Blanc HC" in t and "Rouge HP" in t and "Rouge HC" in t
-    assert "0,647 €/kWh" in t
+    # Prix de la période (compteur par compteur), pas celui de 6 h qui mêle deux périodes.
+    assert "Rouge HP 0,647 €/kWh" in t
+    assert "Rouge HC 0,146 €" in t
+    assert "0,630" not in t
 
 
 def test_bascule_kwh(rendu):
@@ -142,3 +145,65 @@ def test_navigation_jour_precedent(rendu):
 
 def test_erreur_lisible(rendu):
     assert "Données indisponibles" in _texte(rendu["erreur"]["html"])
+
+
+# --- Écran Mois ----------------------------------------------------------------
+
+MOIS = json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
+
+
+def _lignes(html: str) -> list[str]:
+    return html.split('class="mois-ligne')[1:]
+
+
+def _fr(x: float, d: int = 2) -> str:
+    return f"{x:,.{d}f}".replace(",", " ").replace(".", ",")
+
+
+def test_entete_mois(rendu):
+    t = _texte(rendu["mois"]["html"])
+    total = MOIS["total"]
+    assert f"Novembre, au 3 : {_fr(total['eur'])} € pour {_fr(total['kwh'], 0)} kWh." in t
+    assert f"À ce rythme, le mois finira vers {_fr(MOIS['projection'], 0)} €." in t
+    assert "Novembre 2025 avait coûté 165,78 € pour 1 123 kWh, au tarif de l'époque." in t
+
+
+def test_premier_appel_mois(rendu):
+    appel = rendu["mois"]["calls"][-1]
+    assert appel["type"] == "energy_cost/month"
+    assert isinstance(appel["year"], int) and isinstance(appel["month"], int)
+
+
+def test_lignes_jours(rendu):
+    lignes = _lignes(rendu["mois"]["html"])
+    assert len(lignes) == 3
+    dates = [re.search(r'data-valeur="([\d-]+)"', ligne).group(1) for ligne in lignes]
+    assert dates == ["2026-11-03", "2026-11-02", "2026-11-01"]
+    assert "en cours" in _texte(lignes[0])
+    assert "rouge" in lignes[1].split('"')[0]
+
+
+def test_ruban(rendu):
+    lignes = _lignes(rendu["mois"]["html"])
+    cases = re.findall(r'<i class="case"', lignes[1])
+    assert len(cases) == 24
+    assert lignes[1].count("#d22b2b") == 16
+    assert len(re.findall(r'<i class="case"', lignes[0])) == 12
+
+
+def test_colonne_periodes_appareils(rendu):
+    t = _texte(rendu["mois"]["html"])
+    assert "Rouge HP" in t and "Bleu HP" in t
+    assert "Ryzen" in t
+    assert "Abonnement du mois" in t
+
+
+def test_filtre_appareil(rendu):
+    premiere = _texte(_lignes(rendu["moisRyzen"]["html"])[0])
+    ryzen = MOIS["jours"][0]["appareils"]["ryzen"]
+    assert f"{_fr(ryzen['eur'])} €" in premiere
+    assert f"{_fr(MOIS['jours'][0]['eur'])} €" not in premiere
+
+
+def test_clic_jour(rendu):
+    assert rendu["moisClic"]["calls"][-1] == {"type": "energy_cost/day", "date": "2026-11-03"}
