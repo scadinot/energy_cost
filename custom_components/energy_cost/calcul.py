@@ -196,6 +196,15 @@ def prix_des_heures(
             if kwh > 0:
                 bouges.append((compteur, kwh))
         maison_kwh = sum(kwh for _, kwh in bouges)
+        # Coûts enregistrés par les index qui n'ont pas bougé dans l'heure : les
+        # statistiques arrondies en portent parfois quelques centimes. On les
+        # garde pour retomber, au centime près, sur le coût enregistré.
+        bouges_ids = {c.stat_energie for c, _ in bouges}
+        cout_seul = sum(
+            couts.get(c.stat_energie, {}).get(instant) or 0.0
+            for c in compteurs
+            if c.stat_cout and c.stat_energie not in bouges_ids
+        )
 
         if bouges:
             periode = max(bouges, key=lambda b: b[1])[0].periode
@@ -210,6 +219,7 @@ def prix_des_heures(
                     kwh_prix += kwh
                     eur_prix += eur
             if kwh_prix > 0:
+                eur_prix += cout_seul
                 prix = eur_prix / kwh_prix
                 eur_maison = eur_prix + (maison_kwh - kwh_prix) * prix
                 resultat[debut] = PrixHeure(
@@ -234,7 +244,7 @@ def prix_des_heures(
         elif periode is not None and periode in references:
             prix, repris_du = references[periode]
             source = "repris"
-        resultat[debut] = PrixHeure(periode, prix, source, repris_du, 0.0, 0.0)
+        resultat[debut] = PrixHeure(periode, prix, source, repris_du, 0.0, cout_seul)
 
     return resultat
 

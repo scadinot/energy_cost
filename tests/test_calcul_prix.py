@@ -94,6 +94,22 @@ def test_compteur_sans_cout():
     assert p.periode == "base"
 
 
+def test_cout_sans_kwh_garde():
+    """Statistiques arrondies (2025-2026) : un coût peut tomber dans une heure
+    où son index n'a pas bougé. Le total en € doit rester celui enregistré."""
+    heures = heures_du_jour(JOUR, PARIS)
+    a = Compteur("sensor.a", "sensor.a_cost", "bleu_hp")
+    b = Compteur("sensor.b", "sensor.b_cost", "bleu_hc")
+    t, u = heures[10].timestamp(), heures[11].timestamp()
+    energie = {"sensor.a": {t: 2.0, u: 0.0}, "sensor.b": {t: 0.0, u: 0.0}}
+    couts = {"sensor.a": {t: 0.30, u: 0.0}, "sensor.b": {t: 0.02, u: 0.015625}}
+    prix = prix_des_heures(heures, [a, b], energie, couts, {})
+    assert prix[heures[10]].maison_eur == pytest.approx(0.32)
+    assert prix[heures[10]].prix == pytest.approx(0.16)
+    assert prix[heures[11]].maison_kwh == 0
+    assert prix[heures[11]].maison_eur == pytest.approx(0.015625)
+
+
 def test_compteur_sans_cout_parmi_d_autres():
     heures = heures_du_jour(JOUR, PARIS)
     a = Compteur("sensor.a", "sensor.a_cost", "bleu_hp")
