@@ -1,0 +1,28 @@
+"""Constantes de l'extension Energy Cost."""
+from __future__ import annotations
+
+DOMAIN = "energy_cost"
+
+# Périodes tarifaires d'un compteur de la maison.
+PERIODES = (
+    "base",
+    "bleu_hc",
+    "bleu_hp",
+    "blanc_hc",
+    "blanc_hp",
+    "rouge_hc",
+    "rouge_hp",
+)
+
+# Options de l'entrée.
+CONF_ABONNEMENT = "abonnement_annuel"
+CONF_PLAFOND = "plafond_kwh"
+PLAFOND_DEFAUT = 15.0
+
+# Sous-entrées.
+SOUS_ENTREE_COMPTEUR = "compteur"
+SOUS_ENTREE_APPAREIL = "appareil"
+CONF_STAT_ENERGIE = "stat_energie"
+CONF_STAT_COUT = "stat_cout"
+CONF_PERIODE = "periode"
+CONF_NOM = "nom"
