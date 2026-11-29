@@ -1,0 +1,204 @@
+"""Commandes WebSocket jour et mois, cache et rechargement."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.energy_cost.calcul import Mesure
+from custom_components.energy_cost.const import (
+    CONF_ABONNEMENT,
+    CONF_NOM,
+    CONF_PERIODE,
+    CONF_STAT_COUT,
+    CONF_STAT_ENERGIE,
+    DOMAIN,
+)
+
+from .donnees import APPAREILS_KWH, PARIS, PERIODE_DE, RYZEN, mesure_26_11
+
+W = "custom_components.energy_cost.websocket"
+
+
+def _sous_entrees() -> list[ConfigSubentryData]:
+    compteurs = [
+        ConfigSubentryData(
+            data={CONF_STAT_ENERGIE: stat, CONF_STAT_COUT: f"{stat}_cost", CONF_PERIODE: periode},
+            subentry_type="compteur",
+            title=periode,
+            unique_id=None,
+        )
+        for stat, periode in PERIODE_DE.items()
+    ]
+    appareils = [
+        ConfigSubentryData(
+            data={CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN},
+            subentry_type="appareil",
+            title="Ryzen",
+            unique_id=None,
+        )
+    ]
+    return compteurs + appareils
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(recorder_mock, enable_custom_integrations):
+    """Le recorder doit être prêt avant `hass` : on l'installe en premier."""
+    yield
+
+
+@pytest.fixture
+def sources():
+    """Statistiques remplacées par les données du 26/11, en 2026 et un an plus tôt."""
+
+    def deux_ans(*args, **kwargs) -> Mesure:
+        series = dict(mesure_26_11().series)
+        for stat, serie in mesure_26_11(jour=date(2025, 11, 26)).series.items():
+            series[stat] = {**series.get(stat, {}), **serie}
+        return Mesure(series=series, derniere={})
+
+    lire = AsyncMock(side_effect=deux_ans)
+    with (
+        patch(f"{W}.lire_mesure", lire),
+        patch(f"{W}.lire_references", AsyncMock(return_value={})),
+        patch(
+            f"{W}.derniere_heure_compilee",
+            AsyncMock(return_value=datetime(2026, 11, 28, 11, tzinfo=PARIS)),
+        ),
+    ):
+        yield lire
+
+
+@pytest.fixture
+async def entree(hass: HomeAssistant, freezer, sources) -> MockConfigEntry:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={},
+        options={CONF_ABONNEMENT: 365.0},
+        unique_id=DOMAIN,
+        subentries_data=_sous_entrees(),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def _appel(hass_ws_client, hass, message: dict) -> dict:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(message)
+    return await client.receive_json()
+
+
+async def test_day_26_11(hass, entree, hass_ws_client) -> None:
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    assert rep["success"], rep
+    r = rep["result"]
+    assert r["maison"]["eur"] == pytest.approx(15.36, abs=5e-3)
+    assert r["veille"]["date"] == "2026-11-25"
+    assert set(r["veille"]) == {"date", "couleur", "kwh", "eur"}
+    assert r["appareils"][0]["nom"] == "Ryzen"
+    assert r["abonnement_jour"] == pytest.approx(1.0)
+
+
+async def test_month(hass, entree, hass_ws_client) -> None:
+    rep = await _appel(
+        hass_ws_client, hass, {"type": "energy_cost/month", "year": 2026, "month": 11}
+    )
+    assert rep["success"], rep
+    r = rep["result"]
+    assert len(r["jours"]) == 28
+    assert r["jours"][0]["date"] == "2026-11-28"
+    assert r["jours"][0]["en_cours"] is True
+    assert r["annee_precedente"]["kwh"] == pytest.approx(33.427, abs=1e-3)
+    assert r["annee_precedente"]["eur"] == pytest.approx(15.36, abs=5e-3)
+
+
+async def test_month_sans_annee_precedente(hass, entree, hass_ws_client) -> None:
+    rep = await _appel(
+        hass_ws_client, hass, {"type": "energy_cost/month", "year": 2026, "month": 10}
+    )
+    assert rep["success"], rep
+    assert rep["result"]["annee_precedente"] is None
+    assert rep["result"]["projection"] is None
+    assert len(rep["result"]["jours"]) == 31
+
+
+async def test_cache_jour_passe(hass, entree, hass_ws_client, sources) -> None:
+    for _ in range(2):
+        rep = await _appel(
+            hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"}
+        )
+        assert rep["success"]
+    assert sources.await_count == 1
+
+
+async def test_aujourdhui_jamais_en_cache(hass, entree, hass_ws_client, sources) -> None:
+    for _ in range(2):
+        rep = await _appel(
+            hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-28"}
+        )
+        assert rep["success"]
+        assert rep["result"]["jusqu_a"] == 11
+    assert sources.await_count == 2
+
+
+async def test_cache_vide_apres_changement(hass, entree, hass_ws_client, sources) -> None:
+    await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    hass.config_entries.async_add_subentry(
+        entree,
+        ConfigSubentry(
+            data={CONF_NOM: "QNAP", CONF_STAT_ENERGIE: next(iter(APPAREILS_KWH.keys() - {RYZEN}))},
+            subentry_type="appareil",
+            title="QNAP",
+            unique_id=None,
+        ),
+    )
+    await hass.async_block_till_done()
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    assert rep["success"]
+    assert sources.await_count == 2
+    assert {a["nom"] for a in rep["result"]["appareils"]} == {"Ryzen", "QNAP"}
+
+
+async def test_date_sans_donnees(hass, entree, hass_ws_client) -> None:
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2021-01-01"})
+    assert rep["success"], rep
+    r = rep["result"]
+    assert r["maison"]["kwh"] == 0
+    assert len(r["heures"]) == 24
+    assert all(h["maison_kwh"] == 0 and h["prix"] is None for h in r["heures"])
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2030-01-01"})
+    assert rep["success"], rep
+    assert rep["result"]["heures"] == []
+    rep = await _appel(
+        hass_ws_client, hass, {"type": "energy_cost/month", "year": 2030, "month": 1}
+    )
+    assert rep["success"], rep
+    assert rep["result"]["jours"] == []
+
+
+async def test_date_invalide(hass, entree, hass_ws_client) -> None:
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-13-40"})
+    assert not rep["success"]
+    assert rep["error"]["code"] == "invalid_format"
+    rep = await _appel(
+        hass_ws_client, hass, {"type": "energy_cost/month", "year": 2026, "month": 13}
+    )
+    assert not rep["success"]
+    assert rep["error"]["code"] == "invalid_format"
+
+
+async def test_non_charge(hass, entree, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    await hass.config_entries.async_unload(entree.entry_id)
+    await client.send_json_auto_id({"type": "energy_cost/day", "date": "2026-11-26"})
+    rep = await client.receive_json()
+    assert not rep["success"]
+    assert rep["error"]["code"] == "not_loaded"
