@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "House meters",
-        "description": "These energy statistics have a matching cost statistic (`<id>_cost`). Each ticked line becomes a house meter. Appliances are added afterwards, one by one.",
+        "description": "These energy statistics have a matching cost statistic (same id followed by `_cost`). Each ticked line becomes a house meter. Appliances are added afterwards, one by one.",
         "data": {
           "compteurs": "Meters"
         }
@@ -27,7 +27,7 @@
       "step": {
         "user": {
           "title": "House meter",
-          "description": "An energy index of the house, its cost statistic and its tariff period. Left empty, the cost is the `<index>_cost` statistic when it exists.",
+          "description": "An energy index of the house, its cost statistic and its tariff period. Left empty, the cost is the index id followed by `_cost`, when that statistic exists.",
           "data": {
             "stat_energie": "Energy statistic (kWh)",
             "stat_cout": "Cost statistic (optional)",

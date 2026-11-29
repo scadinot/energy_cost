@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Compteurs de la maison",
-        "description": "Ces statistiques d'énergie ont une statistique de coût jumelle (`<id>_cost`). Chaque ligne cochée devient un compteur de la maison. Les appareils s'ajoutent ensuite, un par un.",
+        "description": "Ces statistiques d'énergie ont une statistique de coût jumelle (même identifiant suivi de `_cost`). Chaque ligne cochée devient un compteur de la maison. Les appareils s'ajoutent ensuite, un par un.",
         "data": {
           "compteurs": "Compteurs"
         }
@@ -27,7 +27,7 @@
       "step": {
         "user": {
           "title": "Compteur de la maison",
-          "description": "Un index d'énergie de la maison, sa statistique de coût et sa période tarifaire. Laissé vide, le coût est la statistique `<index>_cost` si elle existe.",
+          "description": "Un index d'énergie de la maison, sa statistique de coût et sa période tarifaire. Laissé vide, le coût est l'identifiant de l'index suivi de `_cost`, si cette statistique existe.",
           "data": {
             "stat_energie": "Statistique d'énergie (kWh)",
             "stat_cout": "Statistique de coût (facultative)",
