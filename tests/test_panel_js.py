@@ -83,6 +83,10 @@ def rendu(tmp_path_factory) -> dict:
         "partiel": _jour_partiel(),
         "nombreux": _jour(compteurs(), _quatorze()),
         "groupes": {**_jour_groupes(), "veille": VEILLE},
+        "groupesMuet": {
+            **_jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"])),
+            "veille": VEILLE,
+        },
         "moisGroupes": _mois([_jour_groupes(), _jour_groupes(_mesure(jour=JOUR_2), jour=JOUR_2)]),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
@@ -292,3 +296,9 @@ def test_mois_groupe_deplie(rendu):
 
 def test_note_non_mesure_groupes(rendu):
     assert "chaque groupe compté une fois" in _texte(rendu["groupes"]["html"])
+
+
+def test_groupe_sans_mesure_deplie(rendu):
+    t = _texte(rendu["groupesMuetOuvert"]["html"])
+    assert t.index("Non mesuré") < t.index("Informatique") < t.index("Odyssey")
+    assert 'aria-expanded="true"' in rendu["groupesMuetOuvert"]["html"]

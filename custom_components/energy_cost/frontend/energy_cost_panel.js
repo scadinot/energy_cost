@@ -394,7 +394,10 @@ class EnergyCostPanel extends HTMLElement {
 
   _nomElement(a, couleurs) {
     const pastille = `<i class="pastille${a.groupe != null ? ' claire' : ''}" style="background:${couleurs[a.id]}"></i>`;
-    if (a.type !== 'groupe') return `${pastille}${esc(a.nom)}`;
+    return a.type === 'groupe' ? this._boutonGroupe(a, pastille) : `${pastille}${esc(a.nom)}`;
+  }
+
+  _boutonGroupe(a, pastille) {
     const ouvert = this._ouverts.has(a.id);
     return `<button type="button" class="deplier" data-action="deplier" data-valeur="${esc(a.id)}" aria-expanded="${ouvert}">`
       + `<span class="chevron" aria-hidden="true">${ouvert ? '▾' : '▸'}</span>${pastille}${esc(a.nom)}</button>`;
@@ -551,10 +554,15 @@ class EnergyCostPanel extends HTMLElement {
 
   _tableauJour(d, couleurs) {
     const lignes = [];
-    for (const a of d.appareils.filter((x) => this._visible(x) && !(x.sans_mesure && x.groupe == null))) {
+    // Un groupe sans mesure ce jour-là va en bas, avec ses membres s'il est déplié.
+    const muets = new Set(d.appareils.filter((x) => x.type === 'groupe' && x.sans_mesure).map((x) => x.id));
+    const absent = (a) => `<tr${a.groupe != null ? ' class="membre"' : ''}><th scope="row"><span class="nom">`
+      + `${a.type === 'groupe' ? this._boutonGroupe(a, '') : esc(a.nom)}</span></th>`
+      + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`;
+    for (const a of d.appareils.filter((x) => this._visible(x) && !muets.has(x.groupe)
+      && !(x.sans_mesure && x.groupe == null))) {
       if (a.sans_mesure) {
-        lignes.push(`<tr class="membre"><th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
-          + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`);
+        lignes.push(absent(a));
         continue;
       }
       lignes.push(ligneTableau(this._nomElement(a, couleurs), a.kwh, a.eur, a.part, a.groupe != null ? 'membre' : ''));
@@ -566,8 +574,10 @@ class EnergyCostPanel extends HTMLElement {
         + `<td>−${nf(d.hors_reseau.kwh, 2)}</td><td class="eur">${d.hors_reseau.eur == null ? '—' : `−${nf(d.hors_reseau.eur, 2)}`}</td><td></td></tr>`);
     }
     for (const a of d.appareils.filter((x) => x.sans_mesure && x.groupe == null)) {
-      lignes.push(`<tr><th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
-        + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`);
+      lignes.push(absent(a));
+      if (muets.has(a.id) && this._ouverts.has(a.id)) {
+        for (const m of d.appareils.filter((x) => x.groupe === a.id)) lignes.push(absent(m));
+      }
     }
     const abonnement = d.abonnement_jour == null ? 'à saisir' : `${euros(d.abonnement_jour)} par jour`;
     return `

@@ -402,7 +402,12 @@ class GroupeSubentryFlow(ConfigSubentryFlow):
                 _suggere(
                     CONF_STAT_ENERGIE, actuel.get(CONF_STAT_ENERGIE), False
                 ): selector.StatisticSelector(),
-                _suggere(CONF_MEMBRES, actuel.get(CONF_MEMBRES)): selector.SelectSelector(
+                # Un membre supprimé depuis n'a plus de case : on ne le propose pas,
+                # sinon le formulaire ne pourrait plus être validé.
+                _suggere(
+                    CONF_MEMBRES,
+                    [m for m in actuel.get(CONF_MEMBRES, []) if m in libres] or None,
+                ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
                             selector.SelectOptionDict(value=ident, label=titre)

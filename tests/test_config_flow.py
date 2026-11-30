@@ -370,3 +370,20 @@ async def test_reconfigurer_groupe_garde_ses_membres(hass: HomeAssistant, entree
     await hass.async_block_till_done()
     assert entree.subentries[sous_id].data["nom_reste"] == "PC Ryzen"
     assert entree.runtime_data.groupes[0].membres == (ids["Odyssey"],)
+
+
+async def test_reconfigurer_groupe_avec_membre_supprime(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    await _sous_flux(
+        hass,
+        entree,
+        "groupe",
+        {CONF_NOM: "Bureau", "membres": [ids["Odyssey"], ids["Filtration"]]},
+    )
+    await hass.async_block_till_done()
+    hass.config_entries.async_remove_subentry(entree, ids["Odyssey"])
+    await hass.async_block_till_done()
+    sous_id = next(s.subentry_id for s in entree.subentries.values() if s.subentry_type == "groupe")
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    cle = next(k for k in result["data_schema"].schema if k == "membres")
+    assert cle.description["suggested_value"] == [ids["Filtration"]]
