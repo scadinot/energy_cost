@@ -70,6 +70,19 @@ Un compteur s'ajoute, se modifie ou se supprime ensuite sur la carte de l'intég
 
 Les appareils s'ajoutent un par un (**Ajouter un appareil**). Chacun a un nom et une statistique d'énergie, par exemple celle d'une prise ou d'une pince Shelly. Une même statistique ne peut servir qu'à un seul appareil.
 
+### Groupes
+
+Quand un compteur en englobe d'autres, déclarez-le comme groupe (**Ajouter un groupe**) plutôt que comme appareil, sinon les appareils qu'il contient sont comptés deux fois. Un groupe a :
+
+- un nom ;
+- un compteur, facultatif : celui qui mesure tout le groupe ;
+- ses membres, choisis parmi les appareils déjà ajoutés. Un appareil n'appartient qu'à un seul groupe ;
+- un nom pour son reste, facultatif (« Autres » par défaut) : ce que le compteur mesure en plus des membres.
+
+Exemple : la prise « Informatique » alimente le PC et l'écran, et l'écran a sa propre prise. Le groupe Informatique a pour compteur la prise Informatique, pour membre l'écran, et pour reste « PC Ryzen ».
+
+Avec un compteur, le groupe vaut à chaque heure le plus grand du compteur et de la somme de ses membres, et le reste la différence, jamais négative. Sans compteur, ou quand son compteur ne mesure rien ce jour-là, le groupe vaut la somme de ses membres. Dans le panneau, un groupe s'affiche sur une ligne qui se déplie sur ses membres et son reste.
+
 ### Options
 
 - **Abonnement** : montant en € par an. Il est affiché ramené au jour sous le total de la maison, et au mois dans l'écran Mois. Laissé vide, la ligne affiche « à saisir ».
@@ -81,7 +94,7 @@ Toute modification recharge l'extension et vide son cache de jours calculés.
 
 - **Prix d'une heure** : coût enregistré ÷ kWh importés, sur les index de la maison. Tempo ne change de prix qu'à l'heure pile. Ce rapport est donc le prix de la période tel qu'il était saisi dans Home Assistant à ce moment-là. **Le tarif d'aujourd'hui n'est jamais appliqué au passé.**
 - **Coût d'un appareil** : kWh de l'appareil × prix de l'heure, additionné heure par heure. Un appareil alimenté par des onduleurs est compté au prix du réseau de l'heure : c'est ce qu'il coûterait.
-- **Non mesuré** : maison moins la somme des appareils, heure par heure. Quand les appareils dépassent l'import du réseau, parce que la batterie ou le solaire les alimente, « Non mesuré » vaut 0. L'excédent apparaît sur la ligne **« Hors réseau (batterie, solaire) »**, en négatif, pour que le tableau retombe sur le total de la maison.
+- **Non mesuré** : maison moins la somme des groupes et des appareils hors groupe, heure par heure. Quand les appareils dépassent l'import du réseau, parce que la batterie ou le solaire les alimente, « Non mesuré » vaut 0. L'excédent apparaît sur la ligne **« Hors réseau (batterie, solaire) »**, en négatif, pour que le tableau retombe sur le total de la maison.
 - **Heure sans import** : sa période vient de l'horloge et de la couleur du jour Tempo, son prix de l'heure la plus proche où l'index de cette période a bougé. Ce prix est repris des 60 jours précédents, avec la mention « prix repris du … », si la fenêtre n'en contient pas.
 - **Données douteuses** :
   - une variation négative, par exemple après une remise à zéro, compte 0 ;
@@ -94,7 +107,7 @@ Les jours passés sont gardés en mémoire une fois finis. La journée en cours 
 ## Limites
 
 - **Les coûts ne s'enregistrent que si les index restent déclarés avec leur prix dans le tableau Énergie.** C'est le tableau Énergie qui crée les statistiques `<index>_cost`. Si un index en est retiré, les heures suivantes passent à prix inconnu.
-- **Pas de hiérarchie d'appareils.** Un appareil déjà compté par un autre, comme un compteur de tableau qui englobe des prises, est compté deux fois. N'ajoutez pas de compteur de type « Reste » qui couvre presque toute la maison.
+- **Deux niveaux seulement** : un groupe contient des appareils, pas d'autres groupes. Un compteur qui englobe d'autres appareils et n'est pas déclaré comme groupe les compte deux fois. N'ajoutez pas de compteur de type « Reste » qui couvre presque toute la maison.
 - **Coût brut du réseau.** La revente solaire n'est pas déduite.
 - Les statistiques anciennes peuvent être arrondies (kWh par pas de 1/8, € par pas de 1/64). Le total en € d'un jour ou d'un mois reste exact, mais le prix d'une heure isolée, et donc le coût d'un appareil sur cette heure, est alors approché.
 
