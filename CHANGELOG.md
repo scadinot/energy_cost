@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+### Modifié
+
+- Manifeste : `integration_type` déclaré à `service` (l'extension calcule à partir des statistiques, elle ne pilote aucun appareil).
+
 ## [0.2.0] - 2026-11-30
 
 ### Ajouté
