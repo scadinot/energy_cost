@@ -10,6 +10,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - Manifeste : `integration_type` déclaré à `service` (l'extension calcule à partir des statistiques, elle ne pilote aucun appareil).
 
+## [0.2.0] - 2026-11-30
+
+### Ajouté
+
+- **Groupes d'appareils** (« Ajouter un groupe ») : un groupe réunit des appareils déjà ajoutés, avec un compteur englobant facultatif et un nom pour son reste. Exemple : Informatique, compteur de la prise du bureau, avec l'écran pour membre et « PC Ryzen » pour reste.
+  - Avec un compteur, le groupe vaut à chaque heure le plus grand du compteur et de la somme de ses membres ; le reste est la différence, jamais négative.
+  - Sans compteur, ou quand son compteur ne mesure rien ce jour-là, le groupe vaut la somme de ses membres.
+- Panneau : un groupe est une ligne dépliable dans les tableaux du jour et du mois ; le graphique du jour empile un segment par groupe ; le relevé du mois peut afficher un groupe, un membre ou un reste.
+
+### Corrigé
+
+- Un appareil déjà mesuré par un compteur englobant n'est plus compté deux fois, à condition de déclarer ce compteur comme groupe : « Non mesuré » ne compte que les groupes et les appareils hors groupe.
+
 ## [0.1.1] - 2026-11-29
 
 ### Corrigé

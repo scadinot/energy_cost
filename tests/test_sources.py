@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.energy_cost.calcul import Appareil, Compteur
+from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe
 from custom_components.energy_cost.sources import (
     derniere_heure_compilee,
     fenetre_jour,
@@ -84,6 +84,22 @@ async def test_derniere_mesure_appareil_muet(hass: HomeAssistant, recorder_mock)
         mesure = await lire_mesure(hass, CPT, [PISCINE, JAMAIS], DEBUT, FIN)
     assert mesure.derniere[PISCINE.stat_energie] == FIN_PISCINE
     assert mesure.derniere[JAMAIS.stat_energie] is None
+
+
+async def test_derniere_mesure_compteur_de_groupe_muet(
+    hass: HomeAssistant, recorder_mock
+) -> None:
+    groupe = Groupe("g", "Piscine", PISCINE.stat_energie, (), "Autres")
+    appels = []
+
+    def faux(hass, debut, fin, ids, period, units, types):
+        appels.append(set(ids))
+        return {}
+
+    with patch(SDP, side_effect=faux), patch(GLS, side_effect=_faux_derniere):
+        mesure = await lire_mesure(hass, CPT, [], DEBUT, FIN, [groupe])
+    assert PISCINE.stat_energie in appels[0]
+    assert mesure.derniere[PISCINE.stat_energie] == FIN_PISCINE
 
 
 async def test_references(hass: HomeAssistant, recorder_mock) -> None:

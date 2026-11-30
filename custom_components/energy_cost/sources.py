@@ -11,7 +11,7 @@ from homeassistant.components.recorder.statistics import (
 )
 from homeassistant.core import HomeAssistant
 
-from .calcul import DEBUT_HP, Appareil, Compteur, Mesure, PrixReference, Serie
+from .calcul import DEBUT_HP, Appareil, Compteur, Groupe, Mesure, PrixReference, Serie
 
 UNITES = {"energy": "kWh"}
 JOURS_REFERENCE = 60
@@ -64,20 +64,23 @@ async def lire_mesure(
     appareils: list[Appareil],
     debut: datetime,
     fin: datetime,
+    groupes: list[Groupe] | tuple[Groupe, ...] = (),
 ) -> Mesure:
-    """Variations horaires des index, de leurs coûts et des appareils, en un appel."""
+    """Variations horaires des index, de leurs coûts, des appareils et des groupes, en un appel."""
     ids = {c.stat_energie for c in compteurs}
     ids |= {c.stat_cout for c in compteurs if c.stat_cout}
-    ids |= {a.stat_energie for a in appareils}
+    stats_mesurees = [a.stat_energie for a in appareils]
+    stats_mesurees += [g.stat_energie for g in groupes if g.stat_energie]
+    ids |= set(stats_mesurees)
     lignes = await _pendant(hass, debut, fin, ids, "hour")
     series = {sid: _en_serie(rangees) for sid, rangees in lignes.items()}
 
     derniere: dict[str, datetime | None] = {}
-    for appareil in appareils:
-        if series.get(appareil.stat_energie):
+    for stat in dict.fromkeys(stats_mesurees):
+        if series.get(stat):
             continue
-        ligne = await _derniere_ligne(hass, appareil.stat_energie)
-        derniere[appareil.stat_energie] = None if ligne is None else _fin(ligne)
+        ligne = await _derniere_ligne(hass, stat)
+        derniere[stat] = None if ligne is None else _fin(ligne)
     return Mesure(series=series, derniere=derniere)
 
 

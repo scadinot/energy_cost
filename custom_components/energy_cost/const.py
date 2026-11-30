@@ -22,7 +22,11 @@ PLAFOND_DEFAUT = 15.0
 # Sous-entrées.
 SOUS_ENTREE_COMPTEUR = "compteur"
 SOUS_ENTREE_APPAREIL = "appareil"
+SOUS_ENTREE_GROUPE = "groupe"
 CONF_STAT_ENERGIE = "stat_energie"
 CONF_STAT_COUT = "stat_cout"
 CONF_PERIODE = "periode"
 CONF_NOM = "nom"
+CONF_MEMBRES = "membres"
+CONF_NOM_RESTE = "nom_reste"
+NOM_RESTE_DEFAUT = "Autres"

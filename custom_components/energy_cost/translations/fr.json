@@ -61,7 +61,7 @@
       "step": {
         "user": {
           "title": "Appareil",
-          "description": "N'ajoutez pas un compteur qui englobe déjà d'autres appareils : ils seraient comptés deux fois.",
+          "description": "Un compteur qui en englobe d'autres se déclare comme groupe.",
           "data": {
             "nom": "Nom",
             "stat_energie": "Statistique d'énergie (kWh)"
@@ -76,11 +76,48 @@
         }
       },
       "error": {
-        "deja_configure": "Cette statistique est déjà un appareil.",
+        "deja_configure": "Cette statistique sert déjà à un appareil ou à un groupe.",
         "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme)."
       },
       "abort": {
         "reconfigure_successful": "L'appareil a été modifié."
+      }
+    },
+    "groupe": {
+      "entry_type": "Groupe",
+      "initiate_flow": {
+        "user": "Ajouter un groupe",
+        "reconfigure": "Modifier le groupe"
+      },
+      "step": {
+        "user": {
+          "title": "Groupe d'appareils",
+          "description": "Un groupe réunit des appareils déjà ajoutés. Son compteur, s'il en a un, les englobe ; ce qu'il mesure en plus apparaît comme le reste.",
+          "data": {
+            "nom": "Nom",
+            "stat_energie": "Compteur du groupe (facultatif)",
+            "membres": "Appareils du groupe",
+            "nom_reste": "Nom du reste (facultatif)"
+          }
+        },
+        "reconfigure": {
+          "title": "Groupe d'appareils",
+          "data": {
+            "nom": "Nom",
+            "stat_energie": "Compteur du groupe (facultatif)",
+            "membres": "Appareils du groupe",
+            "nom_reste": "Nom du reste (facultatif)"
+          }
+        }
+      },
+      "error": {
+        "deja_configure": "Cette statistique sert déjà à un appareil ou à un groupe.",
+        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme).",
+        "aucun_membre": "Choisissez au moins un appareil.",
+        "deja_membre": "Un appareil choisi est déjà dans un autre groupe."
+      },
+      "abort": {
+        "reconfigure_successful": "Le groupe a été modifié."
       }
     }
   },

@@ -125,6 +125,34 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.moisClic = etat(mois);
   }
 
+  if (donnees.groupes) {
+    const g = await ouvrir(repondre(donnees.groupes, donnees.moisGroupes));
+    result.groupes = etat(g);
+    declencher(g.el, 'click', 'deplier', 'info');
+    result.groupesOuvert = etat(g);
+    declencher(g.el, 'click', 'precedent');
+    await attendre();
+    result.groupesApres = etat(g);
+    declencher(g.el, 'click', 'vue', 'mois');
+    await attendre();
+    // Repli pour lire le mois replié, puis dépli.
+    declencher(g.el, 'click', 'deplier', 'info');
+    result.moisGroupes = etat(g);
+    declencher(g.el, 'click', 'deplier', 'info');
+    result.moisGroupesOuvert = etat(g);
+  }
+
+  if (donnees.groupesMuet) {
+    // Groupe déplié un jour, puis un jour où ni lui ni ses membres n'ont de mesure.
+    let n = 0;
+    const m = await ouvrir((msg) => (msg.type === 'energy_cost/month' ? donnees.moisGroupes
+      : (n++ === 0 ? donnees.groupes : donnees.groupesMuet)));
+    declencher(m.el, 'click', 'deplier', 'info');
+    declencher(m.el, 'click', 'precedent');
+    await attendre();
+    result.groupesMuetOuvert = etat(m);
+  }
+
   process.stdout.write(JSON.stringify(result));
 })().catch((e) => {
   process.stderr.write(String(e && e.stack || e));

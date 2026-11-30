@@ -84,7 +84,7 @@ async def _jours(
     limite_globale = await _limite(hass, data)
     debut, _ = fenetre_jour(manquants[0], tz)
     _, fin = fenetre_jour(manquants[-1], tz)
-    mesure = await lire_mesure(hass, data.compteurs, data.appareils, debut, fin)
+    mesure = await lire_mesure(hass, data.compteurs, data.appareils, debut, fin, data.groupes)
     maintenant = dt_util.now()
     references: dict | None = None  # lues au plus une fois par requête
 
@@ -107,6 +107,7 @@ async def _jours(
                 data.plafond,
                 data.abonnement_annuel,
                 limite,
+                data.groupes,
             )
 
         resultat = await calculer({})
