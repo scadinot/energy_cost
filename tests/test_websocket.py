@@ -110,6 +110,40 @@ async def test_day_26_11(hass, entree, hass_ws_client) -> None:
     assert r["abonnement_jour"] == pytest.approx(1.0)
 
 
+async def test_day_avec_groupe(hass, freezer, sources) -> None:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
+    groupe = [
+        ConfigSubentryData(
+            data={CONF_NOM: "Odyssey", CONF_STAT_ENERGIE: "sensor.shelly_plug_8_energy"},
+            subentry_id="odyssey",
+            subentry_type="appareil",
+            title="Odyssey",
+            unique_id=None,
+        ),
+        ConfigSubentryData(
+            data={CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": ["odyssey"]},
+            subentry_id="info",
+            subentry_type="groupe",
+            title="Informatique",
+            unique_id=None,
+        ),
+    ]
+    compteurs = [s for s in _sous_entrees() if s["subentry_type"] == "compteur"]
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={}, unique_id=DOMAIN, subentries_data=compteurs + groupe
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    r = await async_jour(hass, entry.runtime_data, date(2026, 11, 26))
+    info = next(a for a in r["appareils"] if a["id"] == "info")
+    assert info["type"] == "groupe"
+    assert info["kwh"] == pytest.approx(sum(APPAREILS_KWH[RYZEN]))
+    assert sources.call_args.args[5] == entry.runtime_data.groupes
+
+
 async def test_month(hass, entree, hass_ws_client) -> None:
     rep = await _appel(
         hass_ws_client, hass, {"type": "energy_cost/month", "year": 2026, "month": 11}
