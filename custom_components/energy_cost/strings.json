@@ -61,7 +61,7 @@
       "step": {
         "user": {
           "title": "Appliance",
-          "description": "Do not add a meter that already includes other appliances: they would be counted twice.",
+          "description": "A meter that includes other appliances belongs in a group.",
           "data": {
             "nom": "Name",
             "stat_energie": "Energy statistic (kWh)"
@@ -76,11 +76,48 @@
         }
       },
       "error": {
-        "deja_configure": "This statistic is already an appliance.",
+        "deja_configure": "This statistic is already used by an appliance or a group.",
         "pas_energie": "This statistic is not an energy total (kWh with a sum)."
       },
       "abort": {
         "reconfigure_successful": "The appliance has been updated."
+      }
+    },
+    "groupe": {
+      "entry_type": "Group",
+      "initiate_flow": {
+        "user": "Add a group",
+        "reconfigure": "Edit the group"
+      },
+      "step": {
+        "user": {
+          "title": "Group of appliances",
+          "description": "A group gathers appliances already added. Its meter, if any, includes them; what it measures beyond them is shown as the remainder.",
+          "data": {
+            "nom": "Name",
+            "stat_energie": "Group meter (optional)",
+            "membres": "Appliances in the group",
+            "nom_reste": "Name of the remainder (optional)"
+          }
+        },
+        "reconfigure": {
+          "title": "Group of appliances",
+          "data": {
+            "nom": "Name",
+            "stat_energie": "Group meter (optional)",
+            "membres": "Appliances in the group",
+            "nom_reste": "Name of the remainder (optional)"
+          }
+        }
+      },
+      "error": {
+        "deja_configure": "This statistic is already used by an appliance or a group.",
+        "pas_energie": "This statistic is not an energy total (kWh with a sum).",
+        "aucun_membre": "Choose at least one appliance.",
+        "deja_membre": "An appliance chosen is already in another group."
+      },
+      "abort": {
+        "reconfigure_successful": "The group has been updated."
       }
     }
   },

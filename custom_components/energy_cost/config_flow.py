@@ -1,8 +1,8 @@
-"""Configuration d'Energy Cost : entrée unique, compteurs, appareils, options.
+"""Configuration d'Energy Cost : entrée unique, compteurs, appareils, groupes, options.
 
 L'assistant propose en une étape les index qui ont une statistique de coût
-jumelle (`<index>_cost`) ; les appareils s'ajoutent ensuite un par un, comme
-sous-entrées de l'entrée unique.
+jumelle (`<index>_cost`) ; les appareils et les groupes s'ajoutent ensuite un
+par un, comme sous-entrées de l'entrée unique.
 """
 from __future__ import annotations
 
@@ -26,16 +26,20 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_ABONNEMENT,
+    CONF_MEMBRES,
     CONF_NOM,
+    CONF_NOM_RESTE,
     CONF_PERIODE,
     CONF_PLAFOND,
     CONF_STAT_COUT,
     CONF_STAT_ENERGIE,
     DOMAIN,
+    NOM_RESTE_DEFAUT,
     PERIODES,
     PLAFOND_DEFAUT,
     SOUS_ENTREE_APPAREIL,
     SOUS_ENTREE_COMPTEUR,
+    SOUS_ENTREE_GROUPE,
 )
 
 TITRE = "Energy Cost"
@@ -91,6 +95,17 @@ def _periode_selector() -> selector.SelectSelector:
     )
 
 
+def _stats_utilisees(entry: ConfigEntry, sauf: str | None) -> set[str]:
+    """Compteurs déjà pris par un appareil ou un groupe (hors la sous-entrée `sauf`)."""
+    return {
+        s.data[CONF_STAT_ENERGIE]
+        for s in entry.subentries.values()
+        if s.subentry_type in (SOUS_ENTREE_APPAREIL, SOUS_ENTREE_GROUPE)
+        and s.subentry_id != sauf
+        and s.data.get(CONF_STAT_ENERGIE)
+    }
+
+
 def _suggere(cle: str, valeur: Any, obligatoire: bool = True) -> vol.Marker:
     """Champ prérempli avec la valeur actuelle si elle existe."""
     marqueur = vol.Required if obligatoire else vol.Optional
@@ -115,6 +130,7 @@ class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
         return {
             SOUS_ENTREE_COMPTEUR: CompteurSubentryFlow,
             SOUS_ENTREE_APPAREIL: AppareilSubentryFlow,
+            SOUS_ENTREE_GROUPE: GroupeSubentryFlow,
         }
 
     @staticmethod
@@ -280,11 +296,7 @@ class AppareilSubentryFlow(ConfigSubentryFlow):
         erreurs: dict[str, str] = {}
         if user_input is not None:
             energie = user_input[CONF_STAT_ENERGIE]
-            deja = {
-                s.data.get(CONF_STAT_ENERGIE)
-                for s in self._get_entry().subentries.values()
-                if s.subentry_type == SOUS_ENTREE_APPAREIL and s.subentry_id != moi
-            }
+            deja = _stats_utilisees(self._get_entry(), moi)
             stats = await _statistiques(self.hass)
             if energie in deja:
                 erreurs[CONF_STAT_ENERGIE] = "deja_configure"
@@ -307,6 +319,105 @@ class AppareilSubentryFlow(ConfigSubentryFlow):
             {
                 _suggere(CONF_NOM, actuel.get(CONF_NOM)): selector.TextSelector(),
                 _suggere(CONF_STAT_ENERGIE, actuel.get(CONF_STAT_ENERGIE)): selector.StatisticSelector(),
+            }
+        )
+        return self.async_show_form(step_id=etape, data_schema=schema, errors=erreurs)
+
+
+class GroupeSubentryFlow(ConfigSubentryFlow):
+    """Ajout ou modification d'un groupe d'appareils (spec groupes § 4)."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._formulaire("user", user_input, {}, None)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        sous_entree = self._get_reconfigure_subentry()
+        return await self._formulaire(
+            "reconfigure", user_input, sous_entree.data, sous_entree.subentry_id
+        )
+
+    def _membres_libres(self, moi: str | None) -> dict[str, str]:
+        """Appareils qui ne sont membres d'aucun autre groupe : identifiant → titre."""
+        sous_entrees = self._get_entry().subentries.values()
+        pris = {
+            m
+            for s in sous_entrees
+            if s.subentry_type == SOUS_ENTREE_GROUPE and s.subentry_id != moi
+            for m in s.data.get(CONF_MEMBRES, [])
+        }
+        return {
+            s.subentry_id: s.title
+            for s in sous_entrees
+            if s.subentry_type == SOUS_ENTREE_APPAREIL and s.subentry_id not in pris
+        }
+
+    async def _formulaire(
+        self,
+        etape: str,
+        user_input: dict[str, Any] | None,
+        actuel: Mapping[str, Any],
+        moi: str | None,
+    ) -> SubentryFlowResult:
+        erreurs: dict[str, str] = {}
+        libres = self._membres_libres(moi)
+        if user_input is not None:
+            energie = user_input.get(CONF_STAT_ENERGIE) or None
+            membres = list(user_input.get(CONF_MEMBRES, []))
+            if energie is not None and energie in _stats_utilisees(self._get_entry(), moi):
+                erreurs[CONF_STAT_ENERGIE] = "deja_configure"
+            elif energie is not None and not _est_energie(
+                (await _statistiques(self.hass)).get(energie)
+            ):
+                erreurs[CONF_STAT_ENERGIE] = "pas_energie"
+            elif not membres:
+                erreurs[CONF_MEMBRES] = "aucun_membre"
+            elif any(m not in libres for m in membres):
+                erreurs[CONF_MEMBRES] = "deja_membre"
+            else:
+                nom = user_input[CONF_NOM].strip()
+                data: dict[str, Any] = {CONF_NOM: nom}
+                if energie is not None:
+                    data[CONF_STAT_ENERGIE] = energie
+                data[CONF_MEMBRES] = membres
+                data[CONF_NOM_RESTE] = (
+                    user_input.get(CONF_NOM_RESTE) or ""
+                ).strip() or NOM_RESTE_DEFAUT
+                if etape == "reconfigure":
+                    return self.async_update_and_abort(
+                        self._get_entry(),
+                        self._get_reconfigure_subentry(),
+                        data=data,
+                        title=nom,
+                    )
+                return self.async_create_entry(title=nom, data=data)
+            actuel = user_input
+
+        schema = vol.Schema(
+            {
+                _suggere(CONF_NOM, actuel.get(CONF_NOM)): selector.TextSelector(),
+                _suggere(
+                    CONF_STAT_ENERGIE, actuel.get(CONF_STAT_ENERGIE), False
+                ): selector.StatisticSelector(),
+                # Un membre supprimé depuis n'a plus de case : on ne le propose pas,
+                # sinon le formulaire ne pourrait plus être validé.
+                _suggere(
+                    CONF_MEMBRES,
+                    [m for m in actuel.get(CONF_MEMBRES, []) if m in libres] or None,
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(value=ident, label=titre)
+                            for ident, titre in libres.items()
+                        ],
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                _suggere(CONF_NOM_RESTE, actuel.get(CONF_NOM_RESTE), False): selector.TextSelector(),
             }
         )
         return self.async_show_form(step_id=etape, data_schema=schema, errors=erreurs)

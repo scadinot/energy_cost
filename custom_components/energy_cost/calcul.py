@@ -36,6 +36,22 @@ class Appareil:
 
 
 @dataclass(frozen=True)
+class Groupe:
+    """Appareils réunis, avec ou sans compteur englobant (spec groupes § 4)."""
+
+    id: str
+    nom: str
+    stat_energie: str | None
+    membres: tuple[str, ...]
+    nom_reste: str = "Autres"
+
+
+def id_reste(groupe_id: str) -> str:
+    """Identifiant de la ligne de reste d'un groupe."""
+    return f"{groupe_id}:reste"
+
+
+@dataclass(frozen=True)
 class Saut:
     """Variation horaire écartée parce qu'au-delà du plafond."""
 
@@ -288,8 +304,12 @@ def _iso(instant: datetime | None, tz: ZoneInfo) -> str | None:
 
 
 def _nettoyer_tout(
-    compteurs: list[Compteur], appareils: list[Appareil], mesure: Mesure, plafond: float
-) -> tuple[dict[str, Serie], dict[str, Serie], dict[str, Serie], list[Saut]]:
+    compteurs: list[Compteur],
+    appareils: list[Appareil],
+    mesure: Mesure,
+    plafond: float,
+    groupes: tuple[Groupe, ...] = (),
+) -> tuple[dict[str, Serie], dict[str, Serie], dict[str, Serie], dict[str, Serie], list[Saut]]:
     """Nettoie index, coûts et appareils ; un saut écarte l'heure de l'index et de son coût."""
     sauts: list[Saut] = []
     energie: dict[str, Serie] = {}
@@ -314,7 +334,17 @@ def _nettoyer_tout(
         )
         series_app[appareil.id] = propre
         sauts.extend(ecartes)
-    return energie, couts, series_app, sauts
+    series_grp: dict[str, Serie] = {}
+    for groupe in groupes:
+        if groupe.stat_energie is None:
+            series_grp[groupe.id] = {}
+            continue
+        propre, ecartes = nettoyer(
+            groupe.stat_energie, mesure.series.get(groupe.stat_energie, {}), plafond
+        )
+        series_grp[groupe.id] = propre
+        sauts.extend(ecartes)
+    return energie, couts, series_app, series_grp, sauts
 
 
 def _ligne_heure(
@@ -323,24 +353,52 @@ def _ligne_heure(
     appareils: list[Appareil],
     mesures: dict[str, bool],
     series_app: dict[str, Serie],
+    groupes: tuple[Groupe, ...] = (),
+    compteur_grp: dict[str, bool] | None = None,
+    series_grp: dict[str, Serie] | None = None,
 ) -> dict:
-    """Une heure : maison, appareils, non mesuré et hors réseau."""
+    """Une heure : maison, appareils, groupes, non mesuré et hors réseau.
+
+    Seul le premier niveau (groupes, appareils hors groupe) entre au bilan.
+    """
     instant = debut.timestamp()
+    compteur_grp = compteur_grp or {}
+    series_grp = series_grp or {}
+
+    def valeur(kwh: float) -> dict:
+        return {"kwh": kwh, "eur": None if p.prix is None else kwh * p.prix}
+
     par_appareil = {}
+    for appareil in appareils:
+        if mesures[appareil.id]:
+            par_appareil[appareil.id] = valeur(series_app[appareil.id].get(instant, 0.0))
+    dans_groupe = set()
+    premier: list[dict] = []
+    for groupe in groupes:
+        dans_groupe.update(groupe.membres)
+        membres = [par_appareil[m]["kwh"] for m in groupe.membres if m in par_appareil]
+        somme = sum(membres)
+        if compteur_grp.get(groupe.id):
+            compteur = series_grp[groupe.id].get(instant, 0.0)
+            par_appareil[groupe.id] = valeur(max(compteur, somme))
+            par_appareil[id_reste(groupe.id)] = valeur(max(compteur - somme, 0.0))
+        elif membres:
+            par_appareil[groupe.id] = valeur(somme)
+        else:
+            continue
+        premier.append(par_appareil[groupe.id])
+    premier.extend(
+        par_appareil[a.id] for a in appareils if a.id in par_appareil and a.id not in dans_groupe
+    )
     app_kwh = 0.0
     app_eur: float | None = 0.0
-    for appareil in appareils:
-        if not mesures[appareil.id]:
-            continue
-        kwh = series_app[appareil.id].get(instant, 0.0)
-        eur = None if p.prix is None else kwh * p.prix
-        par_appareil[appareil.id] = {"kwh": kwh, "eur": eur}
-        app_kwh += kwh
-        if eur is None:
-            if kwh > 0:
+    for v in premier:
+        app_kwh += v["kwh"]
+        if v["eur"] is None:
+            if v["kwh"] > 0:
                 app_eur = None
         elif app_eur is not None:
-            app_eur += eur
+            app_eur += v["eur"]
     ecart_kwh = p.maison_kwh - app_kwh
     ecart_eur = None if p.maison_eur is None or app_eur is None else p.maison_eur - app_eur
     if ecart_kwh < 0:
@@ -367,13 +425,32 @@ def _ligne_heure(
 
 
 def _derniere(
-    serie: Serie, debut_jour: float, appareil: Appareil, mesure: Mesure
+    serie: Serie, debut_jour: float, stat_energie: str, mesure: Mesure
 ) -> datetime | None:
-    """Fin de la dernière mesure d'un appareil avant le jour demandé."""
+    """Fin de la dernière mesure d'une statistique avant le jour demandé."""
     avant = [t for t in serie if t < debut_jour]
     if avant:
         return datetime.fromtimestamp(max(avant) + 3600, timezone.utc)
-    return mesure.derniere.get(appareil.stat_energie)
+    return mesure.derniere.get(stat_energie)
+
+
+def _cle_tri(a: dict) -> tuple:
+    return (a["sans_mesure"], a["eur"] is None, -(a["eur"] or 0.0), -(a["kwh"] or 0.0))
+
+
+def trier_elements(elements: list[dict]) -> list[dict]:
+    """Premier niveau par € décroissant, chaque groupe suivi de ses membres puis de son reste."""
+    resultat: list[dict] = []
+    for e in sorted((e for e in elements if e["groupe"] is None), key=_cle_tri):
+        resultat.append(e)
+        if e["type"] != "groupe":
+            continue
+        enfants = [x for x in elements if x["groupe"] == e["id"]]
+        resultat.extend(sorted((x for x in enfants if x["type"] != "reste"), key=_cle_tri))
+        resultat.extend(x for x in enfants if x["type"] == "reste")
+    vus = {id(e) for e in resultat}
+    resultat.extend(e for e in elements if id(e) not in vus)
+    return resultat
 
 
 def _ordre_periodes(compteurs: list[Compteur]) -> list[str]:
@@ -419,6 +496,7 @@ def calculer_jour(
     plafond: float,
     abonnement_annuel: float | None,
     limite: datetime | None,
+    groupes: list[Groupe] | tuple[Groupe, ...] = (),
 ) -> dict:
     """Une journée heure par heure, prête pour le panneau.
 
@@ -434,7 +512,15 @@ def calculer_jour(
         heures = [h for h in heures if h < limite]
     instants = [h.timestamp() for h in heures]
 
-    energie, couts, series_app, sauts = _nettoyer_tout(compteurs, appareils, mesure, plafond)
+    ids_app = {a.id for a in appareils}
+    groupes = tuple(
+        Groupe(g.id, g.nom, g.stat_energie, tuple(m for m in g.membres if m in ids_app), g.nom_reste)
+        for g in groupes
+    )
+    membre_de = {m: g.id for g in groupes for m in g.membres}
+    energie, couts, series_app, series_grp, sauts = _nettoyer_tout(
+        compteurs, appareils, mesure, plafond, groupes
+    )
     prix = prix_des_heures(heures, compteurs, energie, couts, references)
 
     # Aucune ligne d'aucun index ni coût dans la journée : pas de données, pas 0 €.
@@ -445,48 +531,82 @@ def calculer_jour(
 
     # Un appareil sans aucune ligne dans la journée n'est pas mesuré : jamais 0.
     mesures = {a.id: any(t in series_app[a.id] for t in instants) for a in appareils}
+    compteur_grp = {g.id: any(t in series_grp[g.id] for t in instants) for g in groupes}
     lignes = [
-        _ligne_heure(debut, prix[debut.astimezone(timezone.utc)], appareils, mesures, series_app)
+        _ligne_heure(
+            debut,
+            prix[debut.astimezone(timezone.utc)],
+            appareils,
+            mesures,
+            series_app,
+            groupes,
+            compteur_grp,
+            series_grp,
+        )
         for debut in heures
     ]
+
+    def element(ident: str, nom: str, type_: str, groupe: str | None) -> dict:
+        valeurs = [
+            (l["appareils"][ident]["kwh"], l["appareils"][ident]["eur"])
+            for l in lignes
+            if ident in l["appareils"]
+        ]
+        return {
+            "id": ident,
+            "nom": nom,
+            "type": type_,
+            "groupe": groupe,
+            "kwh": sum(k for k, _ in valeurs),
+            "eur": _somme(valeurs),
+            "part": None,
+            "sans_mesure": False,
+            "derniere_mesure": None,
+        }
+
+    def sans_mesure(ident: str, nom: str, type_: str, groupe: str | None, derniere) -> dict:
+        return {
+            "id": ident,
+            "nom": nom,
+            "type": type_,
+            "groupe": groupe,
+            "kwh": None,
+            "eur": None,
+            "part": None,
+            "sans_mesure": True,
+            "derniere_mesure": _iso(derniere, tz),
+        }
 
     non_kwh = sum(l["non_mesure_kwh"] for l in lignes)
     non_eur = _somme([(l["non_mesure_kwh"], l["non_mesure_eur"]) for l in lignes])
 
     totaux_app = []
+    derniere_app: dict[str, datetime | None] = {}
     for appareil in appareils:
-        if not mesures[appareil.id]:
-            derniere = _derniere(series_app[appareil.id], debut_jour, appareil, mesure)
-            totaux_app.append(
-                {
-                    "id": appareil.id,
-                    "nom": appareil.nom,
-                    "kwh": None,
-                    "eur": None,
-                    "part": None,
-                    "sans_mesure": True,
-                    "derniere_mesure": _iso(derniere, tz),
-                }
-            )
+        groupe = membre_de.get(appareil.id)
+        if mesures[appareil.id]:
+            totaux_app.append(element(appareil.id, appareil.nom, "appareil", groupe))
             continue
-        valeurs = [
-            (l["appareils"][appareil.id]["kwh"], l["appareils"][appareil.id]["eur"])
-            for l in lignes
-        ]
+        derniere = _derniere(series_app[appareil.id], debut_jour, appareil.stat_energie, mesure)
+        derniere_app[appareil.id] = derniere
+        totaux_app.append(sans_mesure(appareil.id, appareil.nom, "appareil", groupe, derniere))
+    for g in groupes:
+        if compteur_grp[g.id] or any(mesures[m] for m in g.membres):
+            totaux_app.append(element(g.id, g.nom, "groupe", None))
+            if compteur_grp[g.id]:
+                totaux_app.append(element(id_reste(g.id), g.nom_reste, "reste", g.id))
+            continue
+        connues = [derniere_app.get(m) for m in g.membres]
+        if g.stat_energie is not None:
+            connues.append(_derniere(series_grp[g.id], debut_jour, g.stat_energie, mesure))
+        connues = [d for d in connues if d is not None]
         totaux_app.append(
-            {
-                "id": appareil.id,
-                "nom": appareil.nom,
-                "kwh": sum(k for k, _ in valeurs),
-                "eur": _somme(valeurs),
-                "part": None,
-                "sans_mesure": False,
-                "derniere_mesure": None,
-            }
+            sans_mesure(g.id, g.nom, "groupe", None, max(connues) if connues else None)
         )
 
-    # Parts sur appareils + non mesuré, si tout est chiffré et non nul.
-    eurs = [a["eur"] for a in totaux_app if not a["sans_mesure"]]
+    # Parts sur premier niveau + non mesuré, si tout est chiffré et non nul ;
+    # membres et restes rapportés au même dénominateur (part de la maison).
+    eurs = [a["eur"] for a in totaux_app if not a["sans_mesure"] and a["groupe"] is None]
     denominateur = (
         None if non_eur is None or any(e is None for e in eurs) else sum(eurs) + non_eur
     )
@@ -494,16 +614,9 @@ def calculer_jour(
     if denominateur:
         non_part = non_eur / denominateur
         for a in totaux_app:
-            if not a["sans_mesure"]:
+            if not a["sans_mesure"] and a["eur"] is not None:
                 a["part"] = a["eur"] / denominateur
-    totaux_app.sort(
-        key=lambda a: (
-            a["sans_mesure"],
-            a["eur"] is None,
-            -(a["eur"] or 0.0),
-            -(a["kwh"] or 0.0),
-        )
-    )
+    totaux_app = trier_elements(totaux_app)
 
     # Couleur du jour Tempo qui commence à 6 h, si on y est arrivé.
     couleur = None
@@ -594,7 +707,15 @@ def calculer_mois(
         for a in jour["appareils"]:
             cumul = appareils.setdefault(
                 a["id"],
-                {"id": a["id"], "nom": a["nom"], "kwh": None, "eur": None, "sans_mesure": True},
+                {
+                    "id": a["id"],
+                    "nom": a["nom"],
+                    "type": a.get("type", "appareil"),
+                    "groupe": a.get("groupe"),
+                    "kwh": None,
+                    "eur": None,
+                    "sans_mesure": True,
+                },
             )
             if a["sans_mesure"]:
                 continue
@@ -602,10 +723,7 @@ def calculer_mois(
                 cumul.update(kwh=0.0, eur=0.0, sans_mesure=False)
             cumul["kwh"] += a["kwh"]
             cumul["eur"] = _additionner([cumul["eur"], a["eur"]])
-    liste_app = sorted(
-        appareils.values(),
-        key=lambda a: (a["sans_mesure"], a["eur"] is None, -(a["eur"] or 0.0), -(a["kwh"] or 0.0)),
-    )
+    liste_app = trier_elements(list(appareils.values()))
 
     lignes = []
     for jour in reversed(jours):

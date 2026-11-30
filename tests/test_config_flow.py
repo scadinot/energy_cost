@@ -22,6 +22,9 @@ from custom_components.energy_cost.const import (
 
 ROUGE_HP = "sensor.tele_heures_pleines_jours_rouges"
 PISCINE = "sensor.shelly_em_3_channel_1_energy"
+ODYSSEY = "sensor.shelly_plug_8_energy"
+FILTRATION = "sensor.filtration_energy"
+RYZEN = "sensor.ryzen_energy"
 LSI = "custom_components.energy_cost.config_flow.list_statistic_ids"
 
 
@@ -45,6 +48,8 @@ STATS = [
     _stat(f"{GAZ}_cost", unit_class=None),
     _stat("sensor.ryzen_energy"),
     _stat(PISCINE),
+    _stat(ODYSSEY),
+    _stat(FILTRATION),
     _stat("sensor.temperature", unit_class="temperature", has_sum=False),
 ]
 
@@ -254,3 +259,131 @@ async def test_reconfigurer_compteur_garde_son_index(hass: HomeAssistant, entree
         {CONF_STAT_ENERGIE: ROUGE_HP, CONF_STAT_COUT: f"{ROUGE_HP}_cost", CONF_PERIODE: "rouge_hp"},
     )
     assert result["type"] is FlowResultType.ABORT
+
+
+async def _appareils(hass, entree) -> dict[str, str]:
+    """Ajoute Odyssey et Filtration ; renvoie leurs identifiants par nom."""
+    for nom, stat in (("Odyssey", ODYSSEY), ("Filtration", FILTRATION)):
+        await _sous_flux(hass, entree, "appareil", {CONF_NOM: nom, CONF_STAT_ENERGIE: stat})
+        await hass.async_block_till_done()
+    return {s.title: s.subentry_id for s in entree.subentries.values() if s.subentry_type == "appareil"}
+
+
+def _choix_membres(result) -> list[str]:
+    selecteur = next(v for k, v in result["data_schema"].schema.items() if k == "membres")
+    return [o["value"] for o in selecteur.config["options"]]
+
+
+async def test_ajout_groupe(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    result = await _sous_flux(
+        hass,
+        entree,
+        "groupe",
+        {CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": [ids["Odyssey"]], "nom_reste": "PC Ryzen"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    groupe = next(s for s in entree.subentries.values() if s.subentry_type == "groupe")
+    assert groupe.title == "Informatique"
+    assert dict(groupe.data) == {
+        CONF_NOM: "Informatique",
+        CONF_STAT_ENERGIE: RYZEN,
+        "membres": [ids["Odyssey"]],
+        "nom_reste": "PC Ryzen",
+    }
+
+
+async def test_groupe_sans_compteur_nom_reste_par_defaut(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    result = await _sous_flux(
+        hass, entree, "groupe", {CONF_NOM: "Piscine", "membres": [ids["Filtration"]]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    groupe = next(s for s in entree.subentries.values() if s.subentry_type == "groupe")
+    assert dict(groupe.data) == {
+        CONF_NOM: "Piscine",
+        "membres": [ids["Filtration"]],
+        "nom_reste": "Autres",
+    }
+
+
+async def test_groupe_compteur_d_appareil_refuse(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    result = await _sous_flux(
+        hass,
+        entree,
+        "groupe",
+        {CONF_NOM: "Bureau", CONF_STAT_ENERGIE: ODYSSEY, "membres": [ids["Filtration"]]},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_ENERGIE: "deja_configure"}
+
+
+async def test_groupe_sans_membre_refuse(hass: HomeAssistant, entree) -> None:
+    await _appareils(hass, entree)
+    result = await _sous_flux(
+        hass, entree, "groupe", {CONF_NOM: "Vide", CONF_STAT_ENERGIE: RYZEN, "membres": []}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"membres": "aucun_membre"}
+
+
+async def test_membre_d_un_autre_groupe_absent_des_choix(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    await _sous_flux(
+        hass, entree, "groupe", {CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": [ids["Odyssey"]]}
+    )
+    await hass.async_block_till_done()
+    result = await hass.config_entries.subentries.async_init(
+        (entree.entry_id, "groupe"), context={"source": config_entries.SOURCE_USER}
+    )
+    assert _choix_membres(result) == [ids["Filtration"]]
+
+
+async def test_appareil_compteur_de_groupe_refuse(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    await _sous_flux(
+        hass, entree, "groupe", {CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": [ids["Odyssey"]]}
+    )
+    await hass.async_block_till_done()
+    result = await _sous_flux(hass, entree, "appareil", {CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_ENERGIE: "deja_configure"}
+
+
+async def test_reconfigurer_groupe_garde_ses_membres(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    await _sous_flux(
+        hass, entree, "groupe", {CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": [ids["Odyssey"]]}
+    )
+    await hass.async_block_till_done()
+    sous_id = next(s.subentry_id for s in entree.subentries.values() if s.subentry_type == "groupe")
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    assert result["step_id"] == "reconfigure"
+    assert sorted(_choix_membres(result)) == sorted(ids.values())
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": [ids["Odyssey"]], "nom_reste": "PC Ryzen"},
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entree.subentries[sous_id].data["nom_reste"] == "PC Ryzen"
+    assert entree.runtime_data.groupes[0].membres == (ids["Odyssey"],)
+
+
+async def test_reconfigurer_groupe_avec_membre_supprime(hass: HomeAssistant, entree) -> None:
+    ids = await _appareils(hass, entree)
+    await _sous_flux(
+        hass,
+        entree,
+        "groupe",
+        {CONF_NOM: "Bureau", "membres": [ids["Odyssey"], ids["Filtration"]]},
+    )
+    await hass.async_block_till_done()
+    hass.config_entries.async_remove_subentry(entree, ids["Odyssey"])
+    await hass.async_block_till_done()
+    sous_id = next(s.subentry_id for s in entree.subentries.values() if s.subentry_type == "groupe")
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    cle = next(k for k in result["data_schema"].schema if k == "membres")
+    assert cle.description["suggested_value"] == [ids["Filtration"]]
