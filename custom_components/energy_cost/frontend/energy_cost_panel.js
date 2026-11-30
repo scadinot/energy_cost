@@ -133,6 +133,13 @@ const STYLE = `
   td { text-align: right; padding: 10px 8px; }
   td.eur { font-weight: 500; }
   .nom { display: inline-flex; align-items: center; gap: 8px; }
+  .deplier { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0;
+    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .deplier:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
+  .chevron { width: 12px; flex: none; color: var(--secondary-text-color); }
+  tr.membre th .nom { padding-left: 20px; }
+  tr.membre th, tr.membre td { color: var(--secondary-text-color); }
+  .pastille.claire { opacity: 0.55; }
   .part { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
   .jauge { width: 48px; height: 6px; background: var(--divider-color); border-radius: 3px; overflow: hidden; display: inline-block; }
   .jauge i { display: block; height: 100%; background: #78909c; }
@@ -186,6 +193,7 @@ class EnergyCostPanel extends HTMLElement {
     this._jour = null;
     this._donneesMois = null;
     this._filtre = 'maison';
+    this._ouverts = new Set(); // groupes dépliés, gardés d'un jour et d'un mois à l'autre
     this._erreur = null;
     this._chargement = false;
     this._jeton = 0;
@@ -297,6 +305,10 @@ class EnergyCostPanel extends HTMLElement {
     } else if (action === 'heure') {
       this._heure = Number(valeur);
       this._rendre();
+    } else if (action === 'deplier') {
+      if (this._ouverts.has(valeur)) this._ouverts.delete(valeur);
+      else this._ouverts.add(valeur);
+      this._rendre();
     } else if (action === 'ouvrir') {
       this._vue = 'jour';
       this._date = valeur;
@@ -367,11 +379,25 @@ class EnergyCostPanel extends HTMLElement {
 
   _couleursAppareils(appareils) {
     // Ordre alphabétique (puis identifiant) : stable d'un jour à l'autre, et
-    // deux appareils de même nom ont chacun leur couleur.
-    const tries = appareils.slice().sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || (a.id < b.id ? -1 : 1));
+    // deux appareils de même nom ont chacun leur couleur. Une couleur par
+    // élément de premier niveau ; les membres d'un groupe prennent la sienne.
+    const tries = premierNiveau(appareils).sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || (a.id < b.id ? -1 : 1));
     const couleurs = {};
     tries.forEach((a, i) => { couleurs[a.id] = PALETTE[i % PALETTE.length]; });
+    for (const a of appareils) if (a.groupe != null) couleurs[a.id] = couleurs[a.groupe];
     return couleurs;
+  }
+
+  _visible(a) {
+    return a.groupe == null || this._ouverts.has(a.groupe);
+  }
+
+  _nomElement(a, couleurs) {
+    const pastille = `<i class="pastille${a.groupe != null ? ' claire' : ''}" style="background:${couleurs[a.id]}"></i>`;
+    if (a.type !== 'groupe') return `${pastille}${esc(a.nom)}`;
+    const ouvert = this._ouverts.has(a.id);
+    return `<button type="button" class="deplier" data-action="deplier" data-valeur="${esc(a.id)}" aria-expanded="${ouvert}">`
+      + `<span class="chevron" aria-hidden="true">${ouvert ? '▾' : '▸'}</span>${pastille}${esc(a.nom)}</button>`;
   }
 
   _rendreJour(d) {
@@ -421,9 +447,10 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _valeurs(h, d) {
-    // Segments d'une heure : appareils mesurés, puis non mesuré en haut.
+    // Segments d'une heure : premier niveau mesuré (un groupe = un segment),
+    // puis non mesuré en haut.
     const eur = this._unite === 'eur';
-    const segs = d.appareils.filter((a) => !a.sans_mesure && h.appareils[a.id]).map((a) => {
+    const segs = premierNiveau(d.appareils).filter((a) => !a.sans_mesure && h.appareils[a.id]).map((a) => {
       const v = h.appareils[a.id];
       return { id: a.id, nom: a.nom, v: (eur ? v.eur : v.kwh) || 0 };
     });
@@ -524,9 +551,13 @@ class EnergyCostPanel extends HTMLElement {
 
   _tableauJour(d, couleurs) {
     const lignes = [];
-    for (const a of d.appareils.filter((x) => !x.sans_mesure)) {
-      lignes.push(ligneTableau(`<i class="pastille" style="background:${couleurs[a.id]}"></i>${esc(a.nom)}`,
-        a.kwh, a.eur, a.part));
+    for (const a of d.appareils.filter((x) => this._visible(x) && !(x.sans_mesure && x.groupe == null))) {
+      if (a.sans_mesure) {
+        lignes.push(`<tr class="membre"><th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
+          + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`);
+        continue;
+      }
+      lignes.push(ligneTableau(this._nomElement(a, couleurs), a.kwh, a.eur, a.part, a.groupe != null ? 'membre' : ''));
     }
     lignes.push(ligneTableau(`<i class="pastille" style="background:${HACHURES}"></i>Non mesuré`,
       d.non_mesure.kwh, d.non_mesure.eur, d.non_mesure.part));
@@ -534,7 +565,7 @@ class EnergyCostPanel extends HTMLElement {
       lignes.push(`<tr><th scope="row"><span class="nom">Hors réseau (batterie, solaire)</span></th>`
         + `<td>−${nf(d.hors_reseau.kwh, 2)}</td><td class="eur">${d.hors_reseau.eur == null ? '—' : `−${nf(d.hors_reseau.eur, 2)}`}</td><td></td></tr>`);
     }
-    for (const a of d.appareils.filter((x) => x.sans_mesure)) {
+    for (const a of d.appareils.filter((x) => x.sans_mesure && x.groupe == null)) {
       lignes.push(`<tr><th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
         + `<td colspan="3" class="absent">${this._depuis(a.derniere_mesure, d.date)}</td></tr>`);
     }
@@ -568,7 +599,8 @@ class EnergyCostPanel extends HTMLElement {
     const repris = [...new Set(d.heures.filter((h) => h.prix_source === 'repris' && h.prix_repris_du).map((h) => h.prix_repris_du))];
     if (repris.length) notes.push(`Prix repris du ${repris.map((x) => libelleDate(x)).join(', ')} pour les heures sans relevé.`);
     for (const s of d.sauts) notes.push(`Saut de compteur écarté (${nf(s.valeur, 0)} kWh).`);
-    notes.push('Chaque heure est comptée au prix de sa période. « Non mesuré », c\'est la maison moins les appareils mesurés.');
+    notes.push('Chaque heure est comptée au prix de sa période. « Non mesuré », c\'est la maison moins les appareils '
+      + 'et groupes mesurés, chaque groupe compté une fois.');
     return `<ul class="notes">${notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
   }
 
@@ -579,7 +611,8 @@ class EnergyCostPanel extends HTMLElement {
     const appareils = m ? m.appareils : [];
     if (this._filtre !== 'maison' && !appareils.some((a) => a.id === this._filtre)) this._filtre = 'maison';
     const options = [{ id: 'maison', nom: 'Maison entière' }, ...appareils].map((a) =>
-      `<option value="${esc(a.id)}"${a.id === this._filtre ? ' selected' : ''}>${esc(a.nom)}</option>`).join('');
+      `<option value="${esc(a.id)}"${a.id === this._filtre ? ' selected' : ''}>`
+      + `${esc(a.groupe != null ? `— ${a.nom}` : a.nom)}</option>`).join('');
     return `<label class="discret">Afficher <select data-action="filtre" aria-label="Afficher">${options}</select></label>`;
   }
 
@@ -661,9 +694,17 @@ class EnergyCostPanel extends HTMLElement {
       + `<i class="pastille" style="background:${PERIODES[p.periode] ? PERIODES[p.periode].couleur : 'transparent'}"></i>`
       + `${PERIODES[p.periode] ? PERIODES[p.periode].nom : esc(p.periode)}</span></th>`
       + `<td>${nf(p.kwh, 1)}</td><td class="eur">${euros(p.eur)}</td></tr>`).join('');
-    const appareils = m.appareils.map((a) => (a.sans_mesure
-      ? `<tr><th scope="row">${esc(a.nom)}</th><td colspan="2" class="absent">aucune mesure ce mois-ci</td></tr>`
-      : `<tr><th scope="row">${esc(a.nom)}</th><td>${nf(a.kwh, 1)}</td><td class="eur">${euros(a.eur)}</td></tr>`)).join('');
+    const couleurs = this._couleursAppareils(m.appareils);
+    const appareils = m.appareils.filter((a) => this._visible(a)).map((a) => {
+      const tr = a.groupe != null ? '<tr class="membre">' : '<tr>';
+      if (a.sans_mesure) {
+        return `${tr}<th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
+          + '<td colspan="2" class="absent">aucune mesure ce mois-ci</td></tr>';
+      }
+      const nom = a.type === 'groupe' ? this._nomElement(a, couleurs) : esc(a.nom);
+      return `${tr}<th scope="row"><span class="nom">${nom}</span></th><td>${nf(a.kwh, 1)}</td>`
+        + `<td class="eur">${euros(a.eur)}</td></tr>`;
+    }).join('');
     const abonnement = m.abonnement_mois == null ? 'à saisir' : euros(m.abonnement_mois);
     const hors = m.hors_reseau.kwh > 0.0005
       ? `<tr><th scope="row">Hors réseau (batterie, solaire)</th><td>−${nf(m.hors_reseau.kwh, 1)}</td>`
@@ -732,10 +773,14 @@ function groupes(heures, prixPeriode = {}) {
   return out;
 }
 
-function ligneTableau(nom, kwh, eur, part) {
+function premierNiveau(appareils) {
+  return appareils.filter((a) => a.groupe == null);
+}
+
+function ligneTableau(nom, kwh, eur, part, classe = '') {
   const jauge = part != null && part >= 0.05
     ? `<span class="jauge"><i style="width:${Math.round(part * 100)}%"></i></span>` : '';
-  return `<tr><th scope="row"><span class="nom">${nom}</span></th>`
+  return `<tr${classe ? ` class="${classe}"` : ''}><th scope="row"><span class="nom">${nom}</span></th>`
     + `<td>${kwh == null ? '—' : nf(kwh, 2)}</td>`
     + `<td class="eur">${eur == null ? '—' : nf(eur, 2)}</td>`
     + `<td><span class="part">${pourcent(part)}${jauge}</span></td></tr>`;

@@ -19,6 +19,7 @@ import pytest
 from custom_components.energy_cost.calcul import Appareil, Compteur, Mesure, calculer_jour
 
 from .donnees import APPAREILS, JOUR, PARIS, compteurs, mesure_26_11
+from .test_calcul_groupes import JOUR_2, _jour as _jour_groupes, _mesure, _mois
 
 HARNESS = Path(__file__).parent / "panel_harness.js"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -81,6 +82,8 @@ def rendu(tmp_path_factory) -> dict:
         "inconnu": _jour(sans_cout, APPAREILS),
         "partiel": _jour_partiel(),
         "nombreux": _jour(compteurs(), _quatorze()),
+        "groupes": {**_jour_groupes(), "veille": VEILLE},
+        "moisGroupes": _mois([_jour_groupes(), _jour_groupes(_mesure(jour=JOUR_2), jour=JOUR_2)]),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
         else None,
@@ -238,3 +241,54 @@ def test_quatorze_couleurs_distinctes(rendu):
     couleurs = re.findall(r'class="pastille" style="background:(#[0-9a-fA-F]{6})"', tableau)
     assert len(couleurs) == 14
     assert len(set(couleurs)) == 14
+
+
+def _parts(html: str) -> str:
+    """Détail de l'heure choisie (segments du graphique)."""
+    return re.search(r'<div class="parts">(.*?)</div>', html, re.S).group(1)
+
+
+def test_groupe_replie_par_defaut(rendu):
+    html = rendu["groupes"]["html"]
+    t = _texte(html)
+    assert re.search(r"Informatique 7,24 3,87 \d+ %", t)
+    assert 'data-action="deplier"' in html and 'aria-expanded="false"' in html
+    assert "PC Ryzen" not in t and "Odyssey" not in t
+
+
+def test_groupe_deplie(rendu):
+    html = rendu["groupesOuvert"]["html"]
+    t = _texte(html)
+    assert 'aria-expanded="true"' in html
+    assert re.search(r"Odyssey 0,60 \d+,\d\d", t)
+    assert "PC Ryzen" in t
+    assert t.index("Informatique") < t.index("Odyssey") < t.index("PC Ryzen")
+
+
+def test_graphique_premier_niveau(rendu):
+    parts = _texte(_parts(rendu["groupesOuvert"]["html"]))
+    assert "Informatique" in parts
+    assert "Odyssey" not in parts and "PC Ryzen" not in parts
+
+
+def test_deplie_garde_au_changement_de_jour(rendu):
+    assert rendu["groupesApres"]["calls"][-1]["type"] == "energy_cost/day"
+    assert 'aria-expanded="true"' in rendu["groupesApres"]["html"]
+
+
+def test_selecteur_mois_membres(rendu):
+    html = rendu["moisGroupes"]["html"]
+    options = re.findall(r"<option[^>]*>([^<]*)</option>", html)
+    i = options.index("Informatique")
+    assert options[i + 1 : i + 3] == ["— Odyssey", "— PC Ryzen"]
+
+
+def test_mois_groupe_deplie(rendu):
+    replie = rendu["moisGroupes"]["html"]
+    ouvert = rendu["moisGroupesOuvert"]["html"]
+    assert 'aria-expanded="false"' in replie and 'aria-expanded="true"' in ouvert
+    assert ouvert.count("PC Ryzen") > replie.count("PC Ryzen")
+
+
+def test_note_non_mesure_groupes(rendu):
+    assert "chaque groupe compté une fois" in _texte(rendu["groupes"]["html"])
