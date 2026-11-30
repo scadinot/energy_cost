@@ -188,3 +188,37 @@ def test_sans_groupe_inchange():
     r = calculer_jour(JOUR, PARIS, compteurs(), APPAREILS, mesure_26_11(), {}, PLAFOND, None, None)
     assert all(a["type"] == "appareil" and a["groupe"] is None for a in r["appareils"])
     assert _el(r, "ryzen")["kwh"] == pytest.approx(sum(APPAREILS_KWH[RYZEN]))
+
+
+JOUR_2 = date(2026, 11, 27)
+
+
+def _mois(jours):
+    return calculer_mois(2026, 11, jours, date(2026, 12, 15), None)
+
+
+def test_mois_groupes():
+    j1, j2 = _jour(), _jour(_mesure(jour=JOUR_2), jour=JOUR_2)
+    m = _mois([j1, j2])
+    info = _el(m, "info")
+    assert info["type"] == "groupe" and info["groupe"] is None
+    assert info["kwh"] == pytest.approx(_el(j1, "info")["kwh"] + _el(j2, "info")["kwh"])
+    reste = _el(m, "info:reste")
+    assert reste["type"] == "reste" and reste["groupe"] == "info"
+    assert reste["nom"] == "PC Ryzen"
+    assert _el(m, "odyssey")["groupe"] == "info"
+    assert "info:reste" in m["jours"][0]["appareils"]
+
+
+def test_mois_reste_absent_un_jour():
+    muet = Groupe("info", "Informatique", RYZEN, ("odyssey",), "PC Ryzen")
+    j1 = _jour()
+    j2 = _jour(_mesure(retirer=[RYZEN], jour=JOUR_2), groupes=(muet,), jour=JOUR_2)
+    assert "info:reste" not in _ids(j2)
+    m = _mois([j1, j2])
+    reste = _el(m, "info:reste")
+    assert reste["sans_mesure"] is False
+    assert reste["kwh"] == pytest.approx(_el(j1, "info:reste")["kwh"])
+    ids = _ids(m)
+    assert ids.index("odyssey") == ids.index("info") + 1
+    assert ids.index("info:reste") == ids.index("odyssey") + 1

@@ -707,7 +707,15 @@ def calculer_mois(
         for a in jour["appareils"]:
             cumul = appareils.setdefault(
                 a["id"],
-                {"id": a["id"], "nom": a["nom"], "kwh": None, "eur": None, "sans_mesure": True},
+                {
+                    "id": a["id"],
+                    "nom": a["nom"],
+                    "type": a.get("type", "appareil"),
+                    "groupe": a.get("groupe"),
+                    "kwh": None,
+                    "eur": None,
+                    "sans_mesure": True,
+                },
             )
             if a["sans_mesure"]:
                 continue
@@ -715,10 +723,7 @@ def calculer_mois(
                 cumul.update(kwh=0.0, eur=0.0, sans_mesure=False)
             cumul["kwh"] += a["kwh"]
             cumul["eur"] = _additionner([cumul["eur"], a["eur"]])
-    liste_app = sorted(
-        appareils.values(),
-        key=lambda a: (a["sans_mesure"], a["eur"] is None, -(a["eur"] or 0.0), -(a["kwh"] or 0.0)),
-    )
+    liste_app = trier_elements(list(appareils.values()))
 
     lignes = []
     for jour in reversed(jours):
