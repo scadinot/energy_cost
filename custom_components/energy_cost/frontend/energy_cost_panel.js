@@ -176,6 +176,8 @@ const STYLE = `
   a.pilule { display: inline-flex; align-items: center; text-decoration: none; }
   :host([narrow]) .conf-ligne { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   :host([narrow]) .conf-ligne .prix:empty, :host([narrow]) .conf-ligne .etat:empty { display: none; }
+  :host([narrow]) .conf-ligne.membre { padding-left: 20px; }
+  :host([narrow]) .conf-ligne.membre .nom { padding-left: 0; }
   @media (max-width: 600px) {
     main { padding: 12px 16px 24px; gap: 16px; }
     h1 { font-size: 22px; }

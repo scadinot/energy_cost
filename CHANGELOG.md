@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.3.1] - 2026-12-01
+
+### Corrigé
+
+- Écran Configuration sur téléphone : la ligne entière d'un membre de groupe (nom, statistique, prix, état) est décalée sous son groupe, et plus seulement son nom.
+
 ## [0.3.0] - 2026-12-01
 
 ### Ajouté

@@ -407,3 +407,10 @@ def test_config_maison_muette(rendu):
 def test_config_compteurs_a_jour(rendu):
     t = _texte(rendu["config"]["html"])
     assert t[t.index("Maison"):t.index("Groupes")].count("✓ à jour") == 7
+
+
+def test_config_membres_decales_en_etroit(rendu):
+    """En mode étroit, toute la ligne d'un membre est décalée, pas seulement son nom."""
+    html = rendu["config"]["html"]
+    assert ":host([narrow]) .conf-ligne.membre { padding-left: 20px; }" in html
+    assert ":host([narrow]) .conf-ligne.membre .nom { padding-left: 0; }" in html
