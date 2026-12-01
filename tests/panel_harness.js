@@ -153,6 +153,14 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.groupesMuetOuvert = etat(m);
   }
 
+  for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef]]) {
+    if (!conf) continue;
+    const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour));
+    declencher(c.el, 'click', 'vue', 'config');
+    await attendre();
+    result[nom] = etat(c);
+  }
+
   process.stdout.write(JSON.stringify(result));
 })().catch((e) => {
   process.stderr.write(String(e && e.stack || e));

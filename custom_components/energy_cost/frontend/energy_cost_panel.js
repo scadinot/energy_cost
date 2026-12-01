@@ -1,6 +1,6 @@
 // Panneau Energy Cost : consommation et coût de la maison et de chaque appareil.
 // Web Component sans dépendance. Il n'affiche que ce que renvoient les
-// commandes WebSocket `energy_cost/day` et `energy_cost/month`.
+// commandes WebSocket `energy_cost/day`, `energy_cost/month` et `energy_cost/config`.
 (() => {
 'use strict';
 
@@ -161,6 +161,25 @@ const STYLE = `
   select { min-height: 44px; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 8px;
     background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
   .petit { display: block; font-size: 11px; color: var(--secondary-text-color); font-weight: 400; }
+  .config { display: flex; flex-direction: column; gap: 12px; }
+  .conf-ligne { display: grid; grid-template-columns: minmax(160px, 1.3fr) minmax(0, 2fr) minmax(0, 1fr) minmax(150px, 1fr);
+    align-items: center; gap: 4px 16px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--divider-color); }
+  .conf-ligne.membre .nom { padding-left: 20px; }
+  .conf-ligne.membre { color: var(--secondary-text-color); }
+  .stat { font-family: var(--code-font-family, monospace); font-size: 12px; color: var(--secondary-text-color);
+    overflow-wrap: anywhere; }
+  .prix { font-variant-numeric: tabular-nums; }
+  .etat { font-size: 13px; }
+  .etat.ok { color: var(--success-color, #2e7d32); }
+  .etat.alerte { color: var(--warning-color, #b26a00); }
+  .regle { padding: 6px 0 10px 20px; font-size: 13px; color: var(--secondary-text-color); }
+  a.pilule { display: inline-flex; align-items: center; text-decoration: none; }
+  @media (max-width: 600px) {
+    .conf-ligne { grid-template-columns: minmax(0, 1fr) auto; }
+    .conf-ligne .stat { grid-column: 1; grid-row: 2; }
+    .conf-ligne .prix { grid-column: 2; grid-row: 2; text-align: right; }
+    .conf-ligne .etat { grid-column: 2; grid-row: 1; text-align: right; }
+  }
   @media (max-width: 600px) {
     main { padding: 12px 16px 24px; gap: 16px; }
     h1 { font-size: 22px; }
@@ -192,6 +211,7 @@ class EnergyCostPanel extends HTMLElement {
     this._heure = null;
     this._jour = null;
     this._donneesMois = null;
+    this._config = null;
     this._filtre = 'maison';
     this._ouverts = new Set(); // groupes dépliés, gardés d'un jour et d'un mois à l'autre
     this._erreur = null;
@@ -255,6 +275,10 @@ class EnergyCostPanel extends HTMLElement {
         this._jour = r;
         this._date = r.date;
         this._heure = null;
+      } else if (this._vue === 'config') {
+        const r = await this._hass.callWS({ type: 'energy_cost/config' });
+        if (jeton !== this._jeton) return;
+        this._config = r;
       } else {
         const [annee, mois] = this._mois;
         const r = await this._hass.callWS({ type: 'energy_cost/month', year: annee, month: mois });
@@ -332,6 +356,8 @@ class EnergyCostPanel extends HTMLElement {
       contenu = `<p class="erreur">Données indisponibles : ${esc(this._erreur)}</p>`;
     } else if (this._vue === 'jour') {
       contenu = this._jour ? this._rendreJour(this._jour) : '<p class="muet">Chargement…</p>';
+    } else if (this._vue === 'config') {
+      contenu = this._config ? this._rendreConfig(this._config) : '<p class="muet">Chargement…</p>';
     } else {
       contenu = this._donneesMois ? this._rendreMois(this._donneesMois) : '<p class="muet">Chargement…</p>';
     }
@@ -341,6 +367,7 @@ class EnergyCostPanel extends HTMLElement {
       <nav aria-label="Vues">
         <button type="button" data-action="vue" data-valeur="jour" ${this._vue === 'jour' ? 'aria-current="page"' : ''}>Jour</button>
         <button type="button" data-action="vue" data-valeur="mois" ${this._vue === 'mois' ? 'aria-current="page"' : ''}>Mois</button>
+        <button type="button" data-action="vue" data-valeur="config" ${this._vue === 'config' ? 'aria-current="page"' : ''}>Configuration</button>
       </nav>
       <main aria-busy="${this._chargement}">
         ${this._rendreOutils()}
@@ -351,6 +378,13 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _rendreOutils() {
+    if (this._vue === 'config') {
+      return `
+      <div class="outils">
+        <div class="titre-date">Configuration</div>
+        <a class="pilule" href="/config/integrations/integration/energy_cost">Modifier dans Paramètres</a>
+      </div>`;
+    }
     let titre;
     if (this._vue === 'jour') {
       titre = this._date ? `${libelleJour(this._date)} ${parse(this._date).getUTCFullYear()}` : '';
@@ -372,6 +406,79 @@ class EnergyCostPanel extends HTMLElement {
           <button type="button" class="pilule" data-action="aujourdhui">Aujourd'hui</button>
         </div>
         ${unite}
+      </div>`;
+  }
+
+  /* ----------------------------------------------------- configuration */
+
+  _rendreConfig(c) {
+    const tz = this._hass && this._hass.config && this._hass.config.time_zone;
+    const membres = c.groupes.flatMap((g) => g.membres);
+    // Même couleur que dans les écrans Jour et Mois : premier niveau trié par nom.
+    const couleurs = this._couleursAppareils([
+      ...c.groupes.map((g) => ({ id: g.id, nom: g.nom, groupe: null })),
+      ...c.appareils.map((a) => ({ id: a.id, nom: a.nom, groupe: null })),
+      ...c.groupes.flatMap((g) => g.membres.map((m) => ({ id: m.id, nom: m.nom, groupe: g.id }))),
+    ]);
+    const etats = [
+      ...c.compteurs.map((x) => x.derniere),
+      ...c.groupes.filter((g) => g.stat_energie).map((g) => g.derniere),
+      ...c.appareils.map((a) => a.derniere),
+      ...membres.map((m) => m.derniere),
+    ].map((d) => etatMesure(d, c.reference));
+    const muettes = etats.filter((e) => e === 'muet' || e === 'jamais').length;
+    const resume = [
+      pluriel(c.compteurs.length, 'compteur'),
+      pluriel(c.groupes.length, 'groupe'),
+      pluriel(c.appareils.length + membres.length, 'appareil'),
+    ];
+    if (muettes) resume.push(`⚠ ${muettes} ${muettes > 1 ? 'mesures muettes' : 'mesure muette'}`);
+
+    const ligne = (nom, couleur, stat, prix, derniere, { classe = '', claire = false, sansEtat = false } = {}) => `
+      <div class="conf-ligne ${classe}">
+        <span class="nom"><span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>${esc(nom)}</span>
+        <span class="stat">${esc(stat)}</span>
+        <span class="prix">${prix}</span>
+        ${texteEtat(sansEtat ? null : etatMesure(derniere, c.reference), derniere, tz)}
+      </div>`;
+
+    const maison = c.compteurs.map((x) => {
+      const p = PERIODES[x.periode] || { nom: x.periode, couleur: '#78909c' };
+      const prix = x.prix == null ? '—' : `${nf(x.prix, 4)} €/kWh au ${libelleDate(x.prix_date, false)}`;
+      return ligne(p.nom, p.couleur, x.stat_energie, prix, x.derniere);
+    }).join('');
+    const abonnement = c.abonnement_annuel == null ? 'Abonnement annuel non renseigné'
+      : `Abonnement annuel ${euros(c.abonnement_annuel)}`;
+
+    const groupes = c.groupes.map((g) => {
+      const regle = g.stat_energie
+        ? `${esc(g.nom_reste)} = ${esc(g.nom)} − membres (quand le compteur du groupe est mesuré)`
+        : 'Pas de compteur : total = somme des membres, pas de reste.';
+      return ligne(g.nom, couleurs[g.id], g.stat_energie || 'pas de compteur', '', g.derniere,
+        { sansEtat: !g.stat_energie })
+        + g.membres.map((m) => ligne(m.nom, couleurs[m.id], m.stat_energie, '', m.derniere,
+          { classe: 'membre', claire: true })).join('')
+        + `<div class="regle">${regle}</div>`;
+    }).join('');
+
+    const seuls = c.appareils.map((a) => ligne(a.nom, couleurs[a.id], a.stat_energie, '', a.derniere)).join('');
+
+    return `
+      <p class="lede">${resume.join(' · ')}</p>
+      <div class="config">
+        <section class="carte" aria-label="Compteurs de la maison">
+          <h2>Maison</h2>
+          ${maison || '<p class="muet">Aucun compteur.</p>'}
+          <p class="discret">${abonnement} · plafond de saut ${nf(c.plafond_kwh, 0)} kWh</p>
+        </section>
+        <section class="carte" aria-label="Groupes">
+          <h2>Groupes</h2>
+          ${groupes || '<p class="muet">Aucun groupe.</p>'}
+        </section>
+        <section class="carte" aria-label="Appareils seuls">
+          <h2>Appareils seuls</h2>
+          ${seuls || '<p class="muet">Aucun appareil hors groupe.</p>'}
+        </section>
       </div>`;
   }
 
@@ -782,6 +889,33 @@ function groupes(heures, prixPeriode = {}) {
   }
   return out;
 }
+
+// État d'une mesure : à jour si sa dernière ligne a au plus 3 h de retard sur
+// la maison ; aucun état quand la maison elle-même n'a jamais été mesurée.
+const RETARD_MAX = 3 * 3600 * 1000;
+function etatMesure(derniere, reference) {
+  if (reference == null) return null;
+  if (derniere == null) return 'jamais';
+  return Date.parse(derniere) >= Date.parse(reference) - RETARD_MAX ? 'ok' : 'muet';
+}
+
+function texteEtat(etat, derniere, tz) {
+  if (etat === 'ok') return '<span class="etat ok">✓ à jour</span>';
+  if (etat === 'jamais') return '<span class="etat alerte">⚠ jamais mesuré</span>';
+  if (etat === 'muet') {
+    const options = { day: 'numeric', month: 'long', year: 'numeric' };
+    let jour;
+    try {
+      jour = new Date(derniere).toLocaleDateString('fr-FR', { ...options, timeZone: tz || undefined });
+    } catch (e) {
+      jour = new Date(derniere).toLocaleDateString('fr-FR', options);
+    }
+    return `<span class="etat alerte">⚠ muet depuis le ${jour}</span>`;
+  }
+  return '<span class="etat"></span>';
+}
+
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
 function premierNiveau(appareils) {
   return appareils.filter((a) => a.groupe == null);
