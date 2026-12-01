@@ -11,6 +11,7 @@ from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe
 from custom_components.energy_cost.sources import (
     derniere_heure_compilee,
     fenetre_jour,
+    lire_dernieres,
     lire_mesure,
     lire_references,
 )
@@ -143,3 +144,27 @@ def test_fenetre_jour():
     debut, fin = fenetre_jour(date(2026, 11, 26), PARIS)
     assert debut == datetime(2026, 11, 25, 6, tzinfo=PARIS)
     assert fin == datetime(2026, 11, 27, 6, tzinfo=PARIS)
+
+
+async def test_lire_dernieres(hass: HomeAssistant, recorder_mock) -> None:
+    appels = []
+
+    def faux(hass, nombre, statistic_id, convertir, types):
+        appels.append(statistic_id)
+        return _faux_derniere(hass, nombre, statistic_id, convertir, types)
+
+    with patch(GLS, side_effect=faux):
+        dernieres = await lire_dernieres(
+            hass, [PISCINE.stat_energie, ROUGE_HP, PISCINE.stat_energie]
+        )
+    assert dernieres == {
+        PISCINE.stat_energie: FIN_PISCINE,
+        ROUGE_HP: datetime.fromtimestamp(T + 3600, timezone.utc),
+    }
+    assert appels == [PISCINE.stat_energie, ROUGE_HP]
+
+
+async def test_lire_dernieres_statistique_inconnue(hass: HomeAssistant, recorder_mock) -> None:
+    with patch(GLS, side_effect=_faux_derniere):
+        dernieres = await lire_dernieres(hass, ["sensor.inexistant"])
+    assert dernieres == {"sensor.inexistant": None}

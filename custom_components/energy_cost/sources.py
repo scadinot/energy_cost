@@ -1,6 +1,7 @@
 """Lecture des statistiques longue durée du recorder (lecture seule)."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -82,6 +83,17 @@ async def lire_mesure(
         ligne = await _derniere_ligne(hass, stat)
         derniere[stat] = None if ligne is None else _fin(ligne)
     return Mesure(series=series, derniere=derniere)
+
+
+async def lire_dernieres(
+    hass: HomeAssistant, stats: Iterable[str]
+) -> dict[str, datetime | None]:
+    """Fin de la dernière ligne horaire de chaque statistique (`None` = jamais mesurée)."""
+    dernieres: dict[str, datetime | None] = {}
+    for stat in dict.fromkeys(stats):
+        ligne = await _derniere_ligne(hass, stat)
+        dernieres[stat] = None if ligne is None else _fin(ligne)
+    return dernieres
 
 
 async def lire_references(
