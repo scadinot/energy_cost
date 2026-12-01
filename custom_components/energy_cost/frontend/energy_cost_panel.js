@@ -174,12 +174,8 @@ const STYLE = `
   .etat.alerte { color: var(--warning-color, #b26a00); }
   .regle { padding: 6px 0 10px 20px; font-size: 13px; color: var(--secondary-text-color); }
   a.pilule { display: inline-flex; align-items: center; text-decoration: none; }
-  @media (max-width: 600px) {
-    .conf-ligne { grid-template-columns: minmax(0, 1fr) auto; }
-    .conf-ligne .stat { grid-column: 1; grid-row: 2; }
-    .conf-ligne .prix { grid-column: 2; grid-row: 2; text-align: right; }
-    .conf-ligne .etat { grid-column: 2; grid-row: 1; text-align: right; }
-  }
+  :host([narrow]) .conf-ligne { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  :host([narrow]) .conf-ligne .prix:empty, :host([narrow]) .conf-ligne .etat:empty { display: none; }
   @media (max-width: 600px) {
     main { padding: 12px 16px 24px; gap: 16px; }
     h1 { font-size: 22px; }
@@ -420,12 +416,15 @@ class EnergyCostPanel extends HTMLElement {
       ...c.appareils.map((a) => ({ id: a.id, nom: a.nom, groupe: null })),
       ...c.groupes.flatMap((g) => g.membres.map((m) => ({ id: m.id, nom: m.nom, groupe: g.id }))),
     ]);
+    const repereMaison = c.reference == null ? null : c.maintenant;
     const etats = [
-      ...c.compteurs.map((x) => x.derniere),
-      ...c.groupes.filter((g) => g.stat_energie).map((g) => g.derniere),
-      ...c.appareils.map((a) => a.derniere),
-      ...membres.map((m) => m.derniere),
-    ].map((d) => etatMesure(d, c.reference));
+      ...c.compteurs.map((x) => etatMesure(x.derniere, repereMaison)),
+      ...[
+        ...c.groupes.filter((g) => g.stat_energie).map((g) => g.derniere),
+        ...c.appareils.map((a) => a.derniere),
+        ...membres.map((m) => m.derniere),
+      ].map((d) => etatMesure(d, c.reference)),
+    ];
     const muettes = etats.filter((e) => e === 'muet' || e === 'jamais').length;
     const resume = [
       pluriel(c.compteurs.length, 'compteur'),
@@ -434,18 +433,19 @@ class EnergyCostPanel extends HTMLElement {
     ];
     if (muettes) resume.push(`⚠ ${muettes} ${muettes > 1 ? 'mesures muettes' : 'mesure muette'}`);
 
-    const ligne = (nom, couleur, stat, prix, derniere, { classe = '', claire = false, sansEtat = false } = {}) => `
+    const ligne = (nom, couleur, stat, prix, derniere,
+      { classe = '', claire = false, sansEtat = false, repere = c.reference } = {}) => `
       <div class="conf-ligne ${classe}">
         <span class="nom"><span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>${esc(nom)}</span>
         <span class="stat">${esc(stat)}</span>
         <span class="prix">${prix}</span>
-        ${texteEtat(sansEtat ? null : etatMesure(derniere, c.reference), derniere, tz)}
+        ${texteEtat(sansEtat ? null : etatMesure(derniere, repere), derniere, tz)}
       </div>`;
 
     const maison = c.compteurs.map((x) => {
       const p = PERIODES[x.periode] || { nom: x.periode, couleur: '#78909c' };
       const prix = x.prix == null ? '—' : `${nf(x.prix, 4)} €/kWh au ${libelleDate(x.prix_date, false)}`;
-      return ligne(p.nom, p.couleur, x.stat_energie, prix, x.derniere);
+      return ligne(p.nom, p.couleur, x.stat_energie, prix, x.derniere, { repere: repereMaison });
     }).join('');
     const abonnement = c.abonnement_annuel == null ? 'Abonnement annuel non renseigné'
       : `Abonnement annuel ${euros(c.abonnement_annuel)}`;
@@ -469,7 +469,7 @@ class EnergyCostPanel extends HTMLElement {
         <section class="carte" aria-label="Compteurs de la maison">
           <h2>Maison</h2>
           ${maison || '<p class="muet">Aucun compteur.</p>'}
-          <p class="discret">${abonnement} · plafond de saut ${nf(c.plafond_kwh, 0)} kWh</p>
+          <p class="discret">${abonnement} · plafond de saut ${Number(c.plafond_kwh).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} kWh</p>
         </section>
         <section class="carte" aria-label="Groupes">
           <h2>Groupes</h2>

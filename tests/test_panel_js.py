@@ -71,7 +71,7 @@ def _quatorze() -> list[Appareil]:
 REF = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
 
 
-def _config(reference: datetime | None) -> dict:
+def _config(reference: datetime | None, maintenant: datetime | None = None) -> dict:
     """Informatique muet depuis juin, un appareil jamais mesuré, Piscine sans compteur."""
     appareils = [
         Appareil("o", "Écran Samsung Odyssey", "s.o"),
@@ -89,8 +89,9 @@ def _config(reference: datetime | None) -> dict:
     dernieres.update({"s.o": REF, "s.r": REF, "s.c": REF, "s.f": REF})
     dernieres["s.g"] = datetime(2026, 6, 12, 22, 30, tzinfo=timezone.utc)
     return decrire_configuration(
-        cpt, appareils, groupes, 15.0, None, dernieres, reference,
+        cpt, appareils, groupes, 7.5, None, dernieres, reference,
         {"bleu_hp": (0.1494, date(2026, 11, 30))},
+        maintenant or datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
     )
 
 
@@ -116,6 +117,8 @@ def rendu(tmp_path_factory) -> dict:
         },
         "config": _config(REF),
         "configSansRef": _config(None),
+        # Téléinfo arrêtée depuis 5 h : les compteurs de la maison sont muets.
+        "configMaisonMuette": _config(REF, datetime(2026, 12, 1, 15, tzinfo=timezone.utc)),
         "moisGroupes": _mois([_jour_groupes(), _jour_groupes(_mesure(jour=JOUR_2), jour=JOUR_2)]),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
@@ -387,8 +390,20 @@ def test_config_resume(rendu):
 def test_config_prix(rendu):
     t = _texte(rendu["config"]["html"])
     assert "0,1494 €/kWh au 30 novembre" in t
-    assert "plafond de saut 15 kWh" in t
+    assert "plafond de saut 7,5 kWh" in t
 
 
 def test_config_lien(rendu):
     assert 'href="/config/integrations/integration/energy_cost"' in rendu["config"]["html"]
+
+
+def test_config_maison_muette(rendu):
+    t = _texte(rendu["configMaisonMuette"]["html"])
+    # 7 compteurs muets + Informatique muet + un appareil jamais mesuré.
+    assert "⚠ 9 mesures muettes" in t
+    assert t.index("Maison") < t.index("⚠ muet depuis le 1 décembre 2026") < t.index("Groupes")
+
+
+def test_config_compteurs_a_jour(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert t[t.index("Maison"):t.index("Groupes")].count("✓ à jour") == 7

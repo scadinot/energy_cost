@@ -93,12 +93,16 @@ Appareils seuls
 
 | Cas | Affichage |
 |---|---|
-| `derniere` ≥ `reference` − 3 h | ✓ à jour |
+| `derniere` ≥ `reference` − 3 h (compteurs de la maison : ≥ `maintenant` − 3 h) | ✓ à jour |
 | `derniere` plus ancienne | ⚠ muet depuis le <date de `derniere`> |
 | aucune ligne | ⚠ jamais mesuré |
 | maison jamais mesurée | pas d'état pour personne |
 
 Le compte « mesures muettes » en tête additionne les lignes en ⚠.
+
+Ajout après relecture : les compteurs de la maison se comparent à l'heure
+actuelle (`maintenant`, fournie par la commande), sinon une téléinfo arrêtée
+resterait « à jour » indéfiniment, puisque `reference` gèle avec elle.
 
 ## Commande WebSocket `energy_cost/config`
 
@@ -108,6 +112,7 @@ statistique et une lecture journalière sur 60 jours pour les prix). Renvoie :
 ```
 {
   "reference": "2026-12-01T10:00:00+00:00" | null,
+  "maintenant": "2026-12-01T11:30:00+01:00",
   "abonnement_annuel": 245.0 | null,
   "plafond_kwh": 15.0,
   "compteurs": [{"periode", "stat_energie", "stat_cout", "prix", "prix_date", "derniere"}],

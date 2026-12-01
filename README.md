@@ -39,7 +39,7 @@ Le panneau **Energy Cost** s'ouvre sur la journée en cours, jusqu'à la derniè
 - les groupes, chacun suivi de ses membres et de la règle de son reste ;
 - les appareils qui ne sont dans aucun groupe.
 
-Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison, ou « jamais mesuré ». L'écran ne sert qu'à lire : le lien « Modifier dans Paramètres » ouvre la page de l'intégration.
+Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison (sur l'heure actuelle pour les compteurs de la maison), ou « jamais mesuré ». L'écran ne sert qu'à lire : le lien « Modifier dans Paramètres » ouvre la page de l'intégration.
 
 Sur téléphone, le contenu s'empile et la légende des périodes passe au-dessus du graphique.
 

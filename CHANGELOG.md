@@ -11,7 +11,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 ### Ajouté
 
 - Panneau : écran **Configuration**, à côté de Jour et Mois. Il montre ce que le calcul utilise, en arborescence : les compteurs de la maison avec le prix du kWh tel que HA l'a compté, les groupes avec leurs membres et la règle de leur reste, puis les appareils hors groupe.
-  - Chaque ligne donne sa statistique et l'état de sa mesure : « à jour », « muet depuis le… » (plus de 3 h de retard sur la maison) ou « jamais mesuré ». Le résumé en tête compte les mesures muettes.
+  - Chaque ligne donne sa statistique et l'état de sa mesure : « à jour », « muet depuis le… » (plus de 3 h de retard sur la maison, ou sur l'heure actuelle pour les compteurs de la maison) ou « jamais mesuré ». Le résumé en tête compte les mesures muettes.
   - Un lien ouvre la page de l'intégration dans les Paramètres pour modifier la configuration.
 - Commande WebSocket `energy_cost/config`, en lecture seule.
 

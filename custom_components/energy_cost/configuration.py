@@ -43,6 +43,7 @@ def decrire_configuration(
     dernieres: dict[str, datetime | None],
     reference: datetime | None,
     prix: dict[str, tuple[float, date]],
+    maintenant: datetime,
 ) -> dict:
     """Compteurs, groupes et appareils seuls, avec statistique, prix et dernière mesure."""
     rang = {periode: i for i, periode in enumerate(PERIODES)}
@@ -89,6 +90,7 @@ def decrire_configuration(
     )
     return {
         "reference": _iso(reference),
+        "maintenant": maintenant.isoformat(),
         "abonnement_annuel": abonnement_annuel,
         "plafond_kwh": plafond,
         "compteurs": lignes_compteurs,

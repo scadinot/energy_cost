@@ -153,7 +153,8 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.groupesMuetOuvert = etat(m);
   }
 
-  for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef]]) {
+  for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef],
+    ['configMaisonMuette', donnees.configMaisonMuette]]) {
     if (!conf) continue;
     const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour));
     declencher(c.el, 'click', 'vue', 'config');

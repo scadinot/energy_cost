@@ -7,6 +7,7 @@ from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe
 from custom_components.energy_cost.configuration import decrire_configuration
 
 REF = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+MAINTENANT = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
 
 
 def test_compteurs_dans_l_ordre_des_periodes():
@@ -19,6 +20,7 @@ def test_compteurs_dans_l_ordre_des_periodes():
         {"s.hp": REF, "s.hc": REF},
         REF,
         {"bleu_hp": (0.1494, date(2026, 11, 30))},
+        MAINTENANT,
     )
     assert [c["periode"] for c in r["compteurs"]] == ["bleu_hc", "bleu_hp"]
     assert r["compteurs"][1] == {
@@ -35,6 +37,7 @@ def test_compteurs_dans_l_ordre_des_periodes():
         15.0,
         245.0,
     )
+    assert r["maintenant"] == MAINTENANT.isoformat()
 
 
 def test_groupes_et_appareils_seuls():
@@ -43,7 +46,7 @@ def test_groupes_et_appareils_seuls():
     congel = Appareil("c", "Congélateur", "s.c")
     info = Groupe("g", "Informatique", "s.g", ("r", "o"), "Autres")
     r = decrire_configuration(
-        [], [odyssey, ryzen, congel], [info], 15.0, None, {"s.o": REF, "s.g": None}, None, {}
+        [], [odyssey, ryzen, congel], [info], 15.0, None, {"s.o": REF, "s.g": None}, None, {}, MAINTENANT
     )
     assert r["appareils"] == [
         {"id": "c", "nom": "Congélateur", "stat_energie": "s.c", "derniere": None}
@@ -68,14 +71,14 @@ def test_tri_par_nom_sans_accents():
         Appareil("2", "Écran", "s.2"),
         Appareil("3", "congélateur", "s.3"),
     ]
-    r = decrire_configuration([], a, [], 15.0, None, {}, None, {})
+    r = decrire_configuration([], a, [], 15.0, None, {}, None, {}, MAINTENANT)
     assert [x["nom"] for x in r["appareils"]] == ["congélateur", "Écran", "Lave-linge"]
 
 
 def test_groupes_tries_par_nom():
     a = [Appareil("f", "Filtration", "s.f"), Appareil("o", "Odyssey", "s.o")]
     g = [Groupe("p", "Piscine", None, ("f",)), Groupe("i", "Informatique", None, ("o",))]
-    r = decrire_configuration([], a, g, 15.0, None, {}, None, {})
+    r = decrire_configuration([], a, g, 15.0, None, {}, None, {}, MAINTENANT)
     assert [x["nom"] for x in r["groupes"]] == ["Informatique", "Piscine"]
     assert r["appareils"] == []
 
@@ -83,6 +86,6 @@ def test_groupes_tries_par_nom():
 def test_groupe_sans_compteur():
     g = Groupe("p", "Piscine", None, ("f",), "Autres")
     r = decrire_configuration(
-        [], [Appareil("f", "Filtration", "s.f")], [g], 15.0, None, {}, None, {}
+        [], [Appareil("f", "Filtration", "s.f")], [g], 15.0, None, {}, None, {}, MAINTENANT
     )
     assert r["groupes"][0]["stat_energie"] is None and r["groupes"][0]["derniere"] is None

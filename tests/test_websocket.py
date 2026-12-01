@@ -265,6 +265,7 @@ async def test_config(hass, entree, hass_ws_client) -> None:
     assert r["appareils"][0]["derniere"] == muet.isoformat()
     assert r["groupes"] == []
     assert set(dernieres.call_args.args[1]) == {*PERIODE_DE, RYZEN}
+    assert r["maintenant"] == datetime(2026, 11, 28, 12, 30, tzinfo=PARIS).isoformat()
 
 
 async def test_config_non_charge(hass, entree, hass_ws_client) -> None:

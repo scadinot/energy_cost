@@ -190,7 +190,8 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
     stats += [g.stat_energie for g in data.groupes if g.stat_energie]
     reference = await derniere_heure_compilee(hass, data.compteurs)
     dernieres = await lire_dernieres(hass, stats)
-    prix = await lire_references(hass, data.compteurs, dt_util.now())
+    maintenant = dt_util.now()
+    prix = await lire_references(hass, data.compteurs, maintenant)
     return decrire_configuration(
         data.compteurs,
         data.appareils,
@@ -200,6 +201,7 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
         dernieres,
         reference,
         prix,
+        maintenant,
     )
 
 
