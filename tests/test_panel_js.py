@@ -11,12 +11,13 @@ from html import unescape
 import re
 import shutil
 import subprocess
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from custom_components.energy_cost.calcul import Appareil, Compteur, Mesure, calculer_jour
+from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe, Mesure, calculer_jour
+from custom_components.energy_cost.configuration import decrire_configuration
 
 from .donnees import APPAREILS, JOUR, PARIS, compteurs, mesure_26_11
 from .test_calcul_groupes import JOUR_2, _jour as _jour_groupes, _mesure, _mois
@@ -67,6 +68,33 @@ def _quatorze() -> list[Appareil]:
     return [Appareil(f"a{i:02d}", f"Appareil {i:02d}", APPAREILS[i % 5].stat_energie) for i in range(14)]
 
 
+REF = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+
+
+def _config(reference: datetime | None, maintenant: datetime | None = None) -> dict:
+    """Informatique muet depuis juin, un appareil jamais mesuré, Piscine sans compteur."""
+    appareils = [
+        Appareil("o", "Écran Samsung Odyssey", "s.o"),
+        Appareil("r", "PC Ryzen", "s.r"),
+        Appareil("c", "Congélateur", "s.c"),
+        Appareil("x", "A&B <x>", "s.x"),
+        Appareil("f", "Pompe filtration", "s.f"),
+    ]
+    groupes = [
+        Groupe("g", "Informatique", "s.g", ("o", "r"), "Autres"),
+        Groupe("p", "Piscine", None, ("f",), "Autres"),
+    ]
+    cpt = compteurs()
+    dernieres = {c.stat_energie: REF for c in cpt}
+    dernieres.update({"s.o": REF, "s.r": REF, "s.c": REF, "s.f": REF})
+    dernieres["s.g"] = datetime(2026, 6, 12, 22, 30, tzinfo=timezone.utc)
+    return decrire_configuration(
+        cpt, appareils, groupes, 7.5, None, dernieres, reference,
+        {next(c.stat_energie for c in cpt if c.periode == "bleu_hp"): (0.1494, date(2026, 11, 30))},
+        maintenant or datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
+    )
+
+
 def _texte(html: str) -> str:
     """Texte visible : balises retirées, espaces insécables normalisés."""
     texte = unescape(re.sub(r"<[^>]+>", " ", html))
@@ -87,6 +115,10 @@ def rendu(tmp_path_factory) -> dict:
             **_jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"])),
             "veille": VEILLE,
         },
+        "config": _config(REF),
+        "configSansRef": _config(None),
+        # Téléinfo arrêtée depuis 5 h : les compteurs de la maison sont muets.
+        "configMaisonMuette": _config(REF, datetime(2026, 12, 1, 15, tzinfo=timezone.utc)),
         "moisGroupes": _mois([_jour_groupes(), _jour_groupes(_mesure(jour=JOUR_2), jour=JOUR_2)]),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
@@ -302,3 +334,76 @@ def test_groupe_sans_mesure_deplie(rendu):
     t = _texte(rendu["groupesMuetOuvert"]["html"])
     assert t.index("Non mesuré") < t.index("Informatique") < t.index("Odyssey")
     assert 'aria-expanded="true"' in rendu["groupesMuetOuvert"]["html"]
+
+
+def test_onglet_config(rendu):
+    assert 'data-valeur="config"' in rendu["jour"]["html"]
+    assert rendu["config"]["calls"][-1] == {"type": "energy_cost/config"}
+    assert re.search(r'data-valeur="config"\s+aria-current="page"', rendu["config"]["html"])
+
+
+def test_config_arborescence(rendu):
+    t = _texte(rendu["config"]["html"])
+    reperes = [
+        "Maison", "Bleu HC", "Groupes", "Informatique", "Écran Samsung Odyssey",
+        "PC Ryzen", "Autres = Informatique − membres", "Piscine", "Pompe filtration",
+        "Appareils seuls", "A&B <x>", "Congélateur",
+    ]
+    positions = [t.index(r) for r in reperes]
+    assert positions == sorted(positions)
+
+
+def test_config_etats(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert "✓ à jour" in t
+    assert "⚠ jamais mesuré" in t
+
+
+def test_config_muet_fuseau(rendu):
+    assert "⚠ muet depuis le 13 juin 2026" in _texte(rendu["config"]["html"])
+
+
+def test_config_sans_reference(rendu):
+    t = _texte(rendu["configSansRef"]["html"])
+    for absent in ("à jour", "muet depuis", "jamais mesuré", "mesures muettes", "⚠"):
+        assert absent not in t
+
+
+def test_config_noms_echappes(rendu):
+    assert "A&amp;B &lt;x&gt;" in rendu["config"]["html"]
+
+
+def test_config_sans_abonnement(rendu):
+    assert "Abonnement annuel non renseigné" in _texte(rendu["config"]["html"])
+
+
+def test_config_groupe_sans_compteur(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert "Pas de compteur : total = somme des membres, pas de reste." in t
+
+
+def test_config_resume(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert "7 compteurs · 2 groupes · 5 appareils · ⚠ 2 mesures muettes" in t
+
+
+def test_config_prix(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert "0,1494 €/kWh au 30 novembre" in t
+    assert "plafond de saut 7,5 kWh" in t
+
+
+def test_config_lien(rendu):
+    assert 'href="/config/integrations/integration/energy_cost"' in rendu["config"]["html"]
+
+
+def test_config_maison_muette(rendu):
+    t = _texte(rendu["configMaisonMuette"]["html"])
+    # 7 compteurs muets + Informatique muet + un appareil jamais mesuré.
+    assert "⚠ 9 mesures muettes" in t
+    assert t.index("Maison") < t.index("⚠ muet depuis le 1 décembre 2026") < t.index("Groupes")
+
+
+def test_config_compteurs_a_jour(rendu):
+    t = _texte(rendu["config"]["html"])
+    assert t[t.index("Maison"):t.index("Groupes")].count("✓ à jour") == 7

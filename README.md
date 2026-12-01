@@ -32,6 +32,15 @@ Le panneau **Energy Cost** s'ouvre sur la journée en cours, jusqu'à la derniè
 - pour le mois en cours, une projection de fin de mois. Pour tout mois, une comparaison avec le même mois de l'année précédente, au tarif de l'époque ;
 - un filtre « Maison entière » ou un appareil : le relevé montre alors cet appareil.
 
+**L'écran Configuration** montre ce que le calcul utilise, en arborescence :
+
+- un résumé, par exemple « 7 compteurs · 2 groupes · 19 appareils · ⚠ 2 mesures muettes » ;
+- les compteurs de la maison, dans l'ordre des périodes, avec leur statistique et le prix du kWh tel que HA l'a compté (dernier jour où la période a servi), puis l'abonnement et le plafond de saut ;
+- les groupes, chacun suivi de ses membres et de la règle de son reste ;
+- les appareils qui ne sont dans aucun groupe.
+
+Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison (sur l'heure actuelle pour les compteurs de la maison), ou « jamais mesuré ». L'écran ne sert qu'à lire : le lien « Modifier dans Paramètres » ouvre la page de l'intégration.
+
 Sur téléphone, le contenu s'empile et la légende des périodes passe au-dessus du graphique.
 
 L'extension **ne fait que lire** : elle n'écrit ni statistique, ni entité, ni réglage.

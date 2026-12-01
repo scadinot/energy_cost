@@ -1,4 +1,4 @@
-"""Commandes WebSocket `energy_cost/day` et `energy_cost/month`."""
+"""Commandes WebSocket `energy_cost/day`, `energy_cost/month` et `energy_cost/config`."""
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
@@ -11,8 +11,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .calcul import Mesure, calculer_jour, calculer_mois
+from .configuration import decrire_configuration
 from .const import DOMAIN
-from .sources import derniere_heure_compilee, fenetre_jour, lire_mesure, lire_references
+from .sources import (
+    derniere_heure_compilee,
+    fenetre_jour,
+    lire_dernieres,
+    lire_mesure,
+    lire_prix_compteurs,
+    lire_references,
+)
 
 if TYPE_CHECKING:
     from . import EnergyCostData
@@ -176,6 +184,28 @@ async def async_mois(hass: HomeAssistant, data: EnergyCostData, annee: int, mois
     return resultat
 
 
+async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict:
+    """Ce que le calcul utilise, avec la dernière mesure et le prix de chaque ligne."""
+    stats = [c.stat_energie for c in data.compteurs]
+    stats += [a.stat_energie for a in data.appareils]
+    stats += [g.stat_energie for g in data.groupes if g.stat_energie]
+    reference = await derniere_heure_compilee(hass, data.compteurs)
+    dernieres = await lire_dernieres(hass, stats)
+    maintenant = dt_util.now()
+    prix = await lire_prix_compteurs(hass, data.compteurs, maintenant)
+    return decrire_configuration(
+        data.compteurs,
+        data.appareils,
+        data.groupes,
+        data.plafond,
+        data.abonnement_annuel,
+        dernieres,
+        reference,
+        prix,
+        maintenant,
+    )
+
+
 def _donnees(hass: HomeAssistant) -> EnergyCostData | None:
     entrees = hass.config_entries.async_loaded_entries(DOMAIN)
     return entrees[0].runtime_data if entrees else None
@@ -225,6 +255,19 @@ async def ws_mois(
     connection.send_result(msg["id"], await async_mois(hass, data, msg["year"], msg["month"]))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "energy_cost/config"})
+@websocket_api.async_response
+async def ws_configuration(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Renvoie la configuration utilisée par le calcul."""
+    data = _donnees(hass)
+    if data is None:
+        connection.send_error(msg["id"], "not_loaded", "Energy Cost n'est pas chargé")
+        return
+    connection.send_result(msg["id"], await async_configuration(hass, data))
+
+
 @callback
 def async_enregistrer(hass: HomeAssistant) -> None:
     """Enregistre les commandes une fois par démarrage de HA."""
@@ -233,4 +276,5 @@ def async_enregistrer(hass: HomeAssistant) -> None:
         return
     websocket_api.async_register_command(hass, ws_jour)
     websocket_api.async_register_command(hass, ws_mois)
+    websocket_api.async_register_command(hass, ws_configuration)
     domaine[CLE_ENREGISTRE] = True

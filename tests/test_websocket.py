@@ -17,6 +17,7 @@ from custom_components.energy_cost.const import (
     CONF_STAT_COUT,
     CONF_STAT_ENERGIE,
     DOMAIN,
+    PERIODES,
 )
 
 from custom_components.energy_cost import EnergyCostData
@@ -237,6 +238,40 @@ async def test_non_charge(hass, entree, hass_ws_client) -> None:
     client = await hass_ws_client(hass)
     await hass.config_entries.async_unload(entree.entry_id)
     await client.send_json_auto_id({"type": "energy_cost/day", "date": "2026-11-26"})
+    rep = await client.receive_json()
+    assert not rep["success"]
+    assert rep["error"]["code"] == "not_loaded"
+
+
+async def test_config(hass, entree, hass_ws_client) -> None:
+    muet = datetime(2026, 6, 12, 8, tzinfo=PARIS)
+    with (
+        patch(f"{W}.lire_dernieres", AsyncMock(return_value={RYZEN: muet})) as dernieres,
+        patch(
+            f"{W}.lire_prix_compteurs",
+            AsyncMock(return_value={ROUGE_HP: (0.6468, date(2026, 11, 27))}),
+        ),
+    ):
+        rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/config"})
+    assert rep["success"], rep
+    r = rep["result"]
+    assert r["reference"] == datetime(2026, 11, 28, 11, tzinfo=PARIS).isoformat()
+    assert r["abonnement_annuel"] == 365.0
+    periodes = [c["periode"] for c in r["compteurs"]]
+    assert periodes == [p for p in PERIODES if p in set(PERIODE_DE.values())]
+    rouge = next(c for c in r["compteurs"] if c["periode"] == "rouge_hp")
+    assert (rouge["prix"], rouge["prix_date"]) == (0.6468, "2026-11-27")
+    assert r["appareils"][0]["nom"] == "Ryzen"
+    assert r["appareils"][0]["derniere"] == muet.isoformat()
+    assert r["groupes"] == []
+    assert set(dernieres.call_args.args[1]) == {*PERIODE_DE, RYZEN}
+    assert r["maintenant"] == datetime(2026, 11, 28, 12, 30, tzinfo=PARIS).isoformat()
+
+
+async def test_config_non_charge(hass, entree, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+    await hass.config_entries.async_unload(entree.entry_id)
+    await client.send_json_auto_id({"type": "energy_cost/config"})
     rep = await client.receive_json()
     assert not rep["success"]
     assert rep["error"]["code"] == "not_loaded"

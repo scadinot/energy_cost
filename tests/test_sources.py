@@ -11,7 +11,9 @@ from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe
 from custom_components.energy_cost.sources import (
     derniere_heure_compilee,
     fenetre_jour,
+    lire_dernieres,
     lire_mesure,
+    lire_prix_compteurs,
     lire_references,
 )
 
@@ -143,3 +145,55 @@ def test_fenetre_jour():
     debut, fin = fenetre_jour(date(2026, 11, 26), PARIS)
     assert debut == datetime(2026, 11, 25, 6, tzinfo=PARIS)
     assert fin == datetime(2026, 11, 27, 6, tzinfo=PARIS)
+
+
+async def test_lire_dernieres(hass: HomeAssistant, recorder_mock) -> None:
+    appels = []
+
+    def faux(hass, nombre, statistic_id, convertir, types):
+        appels.append(statistic_id)
+        return _faux_derniere(hass, nombre, statistic_id, convertir, types)
+
+    with patch(GLS, side_effect=faux):
+        dernieres = await lire_dernieres(
+            hass, [PISCINE.stat_energie, ROUGE_HP, PISCINE.stat_energie]
+        )
+    assert dernieres == {
+        PISCINE.stat_energie: FIN_PISCINE,
+        ROUGE_HP: datetime.fromtimestamp(T + 3600, timezone.utc),
+    }
+    assert appels == [PISCINE.stat_energie, ROUGE_HP]
+
+
+async def test_lire_dernieres_statistique_inconnue(hass: HomeAssistant, recorder_mock) -> None:
+    with patch(GLS, side_effect=_faux_derniere):
+        dernieres = await lire_dernieres(hass, ["sensor.inexistant"])
+    assert dernieres == {"sensor.inexistant": None}
+
+
+async def test_prix_par_compteur(hass: HomeAssistant, recorder_mock) -> None:
+    await hass.config.async_set_time_zone("Europe/Paris")
+    autre = "sensor.autre_rouge_hp"
+    sans_cout = "sensor.sans_cout"
+    j20, j21 = (datetime(2026, 11, j, tzinfo=PARIS).timestamp() for j in (20, 21))
+    lignes = {
+        ROUGE_HP: [{"start": j20, "change": 2.0}],
+        f"{ROUGE_HP}_cost": [{"start": j20, "change": 1.0}],
+        autre: [{"start": j21, "change": 1.0}],
+        f"{autre}_cost": [{"start": j21, "change": 0.6468}],
+        sans_cout: [{"start": j21, "change": 3.0}],
+    }
+    cpt = [*CPT, Compteur(autre, f"{autre}_cost", "rouge_hp"), Compteur(sans_cout, None, "rouge_hp")]
+    appels = []
+
+    def faux(hass, debut, fin, ids, period, units, types):
+        appels.append(set(ids))
+        return lignes
+
+    avant = datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    with patch(SDP, side_effect=faux):
+        prix = await lire_prix_compteurs(hass, cpt, avant)
+    assert prix[ROUGE_HP] == (pytest.approx(0.5), date(2026, 11, 20))
+    assert prix[autre] == (pytest.approx(0.6468), date(2026, 11, 21))
+    assert sans_cout not in prix
+    assert sans_cout not in appels[0]
