@@ -248,8 +248,8 @@ async def test_config(hass, entree, hass_ws_client) -> None:
     with (
         patch(f"{W}.lire_dernieres", AsyncMock(return_value={RYZEN: muet})) as dernieres,
         patch(
-            f"{W}.lire_references",
-            AsyncMock(return_value={"rouge_hp": (0.6468, date(2026, 11, 27))}),
+            f"{W}.lire_prix_compteurs",
+            AsyncMock(return_value={ROUGE_HP: (0.6468, date(2026, 11, 27))}),
         ),
     ):
         rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/config"})

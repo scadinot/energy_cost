@@ -19,7 +19,7 @@ def test_compteurs_dans_l_ordre_des_periodes():
         245.0,
         {"s.hp": REF, "s.hc": REF},
         REF,
-        {"bleu_hp": (0.1494, date(2026, 11, 30))},
+        {"s.hp": (0.1494, date(2026, 11, 30))},
         MAINTENANT,
     )
     assert [c["periode"] for c in r["compteurs"]] == ["bleu_hc", "bleu_hp"]
@@ -89,3 +89,13 @@ def test_groupe_sans_compteur():
         [], [Appareil("f", "Filtration", "s.f")], [g], 15.0, None, {}, None, {}, MAINTENANT
     )
     assert r["groupes"][0]["stat_energie"] is None and r["groupes"][0]["derniere"] is None
+
+
+def test_prix_propre_a_chaque_compteur():
+    """Deux compteurs de même période : chacun son prix ; sans coût, pas de prix."""
+    r = decrire_configuration(
+        [Compteur("s.b1", "s.b1_cost", "base"), Compteur("s.b2", None, "base")],
+        [], [], 15.0, None, {}, REF, {"s.b1": (0.2276, date(2026, 11, 30))}, MAINTENANT,
+    )
+    prix = {c["stat_energie"]: (c["prix"], c["prix_date"]) for c in r["compteurs"]}
+    assert prix == {"s.b1": (0.2276, "2026-11-30"), "s.b2": (None, None)}

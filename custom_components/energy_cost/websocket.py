@@ -18,6 +18,7 @@ from .sources import (
     fenetre_jour,
     lire_dernieres,
     lire_mesure,
+    lire_prix_compteurs,
     lire_references,
 )
 
@@ -191,7 +192,7 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
     reference = await derniere_heure_compilee(hass, data.compteurs)
     dernieres = await lire_dernieres(hass, stats)
     maintenant = dt_util.now()
-    prix = await lire_references(hass, data.compteurs, maintenant)
+    prix = await lire_prix_compteurs(hass, data.compteurs, maintenant)
     return decrire_configuration(
         data.compteurs,
         data.appareils,

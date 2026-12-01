@@ -90,7 +90,7 @@ def _config(reference: datetime | None, maintenant: datetime | None = None) -> d
     dernieres["s.g"] = datetime(2026, 6, 12, 22, 30, tzinfo=timezone.utc)
     return decrire_configuration(
         cpt, appareils, groupes, 7.5, None, dernieres, reference,
-        {"bleu_hp": (0.1494, date(2026, 11, 30))},
+        {next(c.stat_energie for c in cpt if c.periode == "bleu_hp"): (0.1494, date(2026, 11, 30))},
         maintenant or datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
     )
 

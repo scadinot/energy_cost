@@ -45,13 +45,16 @@ def decrire_configuration(
     prix: dict[str, tuple[float, date]],
     maintenant: datetime,
 ) -> dict:
-    """Compteurs, groupes et appareils seuls, avec statistique, prix et dernière mesure."""
+    """Compteurs, groupes et appareils seuls, avec statistique, prix et dernière mesure.
+
+    `prix` est indexé par statistique d'énergie : chaque compteur affiche le sien.
+    """
     rang = {periode: i for i, periode in enumerate(PERIODES)}
     lignes_compteurs = []
     for compteur in sorted(
         compteurs, key=lambda c: (rang.get(c.periode, len(rang)), c.stat_energie)
     ):
-        connu = prix.get(compteur.periode)
+        connu = prix.get(compteur.stat_energie)
         lignes_compteurs.append(
             {
                 "periode": compteur.periode,
