@@ -256,6 +256,24 @@ SCENARIOS_ECRITURE = [
     {"nom": "ecrEchappe", "donnees": "ecrEchappe", "admin": True, "etapes": [
         ["clic", "fiche-groupe", "z"], ["photo", "groupe"], ["clic", "fiche-fermer", None],
         ["clic", "fiche-appareil", "x"]]},
+    {"nom": "ecrFicheException", "donnees": "ecr", "admin": True,
+     "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
+     "ecritures": {"energy_cost/appareil/enregistrer": {"exception": "Connection lost"}}},
+    {"nom": "ecrMesureNouveauRefus", "donnees": "ecr", "admin": True,
+     "etapes": [["deposer", "mesure:sensor.shelly_plug_10_energy", "nouveau"]],
+     "ecritures": {
+         "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
+         "energy_cost/groupe/enregistrer": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}},
+     }},
+    {"nom": "ecrHorsAdminEcritures", "donnees": "ecr", "etapes": [
+        ["clic", "suivre", "sensor.shelly_plug_10_energy"],
+        ["clic", "masquer", "sensor.shelly_plug_10_energy"],
+        ["clic", "reafficher", "sensor.vieux_energy"],
+        ENREGISTRER, ["clic", "fiche-confirmer", None]],
+     "ecritures": {
+         "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
+         "energy_cost/masquer": {"config": ECR, "id": "sensor.vieux_energy"},
+     }},
 ]
 
 
@@ -921,3 +939,45 @@ def test_fiche_noms_echappes(rendu):
     assert 'value="A&amp;B &lt;x&gt;"' in appareil
     assert ">Z&lt;i&gt;&amp;&quot;</option>" in appareil
     assert "&lt;b&gt;&amp;&quot;" in appareil
+
+
+def test_fiche_erreur_sans_champ_en_tete(rendu):
+    """Appel qui échoue (champ null) : fiche gardée ouverte, message en tête."""
+    fiche = _fiche(rendu["ecrFicheException"]["html"])
+    assert fiche
+    alerte = fiche.index('role="alert"')
+    assert alerte < fiche.index('data-valeur="nom"')
+    assert _alerte(fiche).startswith("L'enregistrement a échoué")
+
+
+def test_depot_mesure_nouveau_groupe_refuse(rendu):
+    """Second appel refusé : l'appareil créé reste, seul ; la mesure a quitté le bandeau."""
+    r = rendu["ecrMesureNouveauRefus"]
+    assert len(_ecritures(r)) == 2
+    colonnes = _colonnes(r["html"])
+    assert "Shelly_Plug_10 Énergie" in _cartes(colonnes["seuls"])
+    assert list(colonnes) == ["seuls", "info", "nouveau"]
+    assert 'class="carte-app en-cours"' not in r["html"]
+    assert 'data-glisser="mesure:sensor.shelly_plug_10_energy"' not in r["html"]
+    assert _alerte(r["html"]) == MSG_INTROUVABLE
+    assert 'role="dialog"' not in r["html"]
+
+
+def test_hors_admin_aucune_ecriture(rendu):
+    assert _ecritures(rendu["ecrHorsAdminEcritures"]) == []
+
+
+def test_ecritures_conformes_aux_schemas(rendu):
+    """Chaque écriture du panneau passe le schéma de sa commande dans HA (id d'enveloppe compris)."""
+    from custom_components.energy_cost.ecriture import COMMANDES
+
+    schemas = {c._ws_command: c._ws_schema for c in COMMANDES}
+    envoyees = [a for nom, r in rendu.items() if nom.startswith("ecr") for a in _ecritures(r)]
+    assert len(envoyees) >= 15
+    for appel in envoyees:
+        schemas[appel["type"]]({"id": 1, **appel})
+    # HA refuse une clé inconnue : le panneau n'envoie que les clés du schéma.
+    with pytest.raises(Exception, match="en_trop"):
+        schemas["energy_cost/deplacer"](
+            {"id": 1, "type": "energy_cost/deplacer", "appareil": "nuc", "groupe": None, "en_trop": 1}
+        )
