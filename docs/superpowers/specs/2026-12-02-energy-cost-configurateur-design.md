@@ -179,15 +179,18 @@ formée reste refusée par le schéma de HA, en `invalid_format`.) L'`id` renvoy
 permet au panneau d'enchaîner, par exemple créer un groupe puis y déplacer un
 appareil.
 
+Dans les messages, l'élément visé s'appelle `ident` : HA réserve `id` au numéro
+du message WebSocket. La réponse garde `{config, id}`.
+
 | Commande | Paramètres | Effet |
 |---|---|---|
-| `energy_cost/appareil/enregistrer` | `id?`, `nom`, `stat_energie`, `groupe` (id ou null) | crée (sans `id`) ou modifie ; `groupe` place l'appareil dans ce groupe et le retire de l'ancien |
-| `energy_cost/appareil/supprimer` | `id` | retire l'appareil et sa place dans un groupe |
-| `energy_cost/groupe/enregistrer` | `id?`, `nom`, `stat_energie?`, `nom_reste?`, `premier_membre?` (à la création seulement) | crée ou modifie ; `premier_membre` y place cet appareil (dépôt sur « Nouveau groupe ») ; les autres membres se gèrent par `deplacer` |
-| `energy_cost/groupe/supprimer` | `id` | supprime le groupe ; ses membres redeviennent des appareils seuls |
+| `energy_cost/appareil/enregistrer` | `ident?`, `nom`, `stat_energie`, `groupe` (id ou null) | crée (sans `ident`) ou modifie ; `groupe` place l'appareil dans ce groupe et le retire de l'ancien |
+| `energy_cost/appareil/supprimer` | `ident` | retire l'appareil et sa place dans un groupe |
+| `energy_cost/groupe/enregistrer` | `ident?`, `nom`, `stat_energie?`, `nom_reste?`, `premier_membre?` (à la création seulement) | crée ou modifie ; `premier_membre` y place cet appareil (dépôt sur « Nouveau groupe ») ; les autres membres se gèrent par `deplacer` |
+| `energy_cost/groupe/supprimer` | `ident` | supprime le groupe ; ses membres redeviennent des appareils seuls |
 | `energy_cost/deplacer` | `appareil`, `groupe` (id ou null) | change le groupe d'un appareil |
-| `energy_cost/compteur/enregistrer` | `id?`, `periode`, `stat_energie`, `stat_cout?` | crée ou modifie ; `stat_cout` vide → jumelle `<index>_cost` si c'est un coût en euros |
-| `energy_cost/compteur/supprimer` | `id` | retire le compteur |
+| `energy_cost/compteur/enregistrer` | `ident?`, `periode`, `stat_energie`, `stat_cout?` | crée ou modifie ; `stat_cout` vide → jumelle `<index>_cost` si c'est un coût en euros |
+| `energy_cost/compteur/supprimer` | `ident` | retire le compteur |
 | `energy_cost/reglages` | `abonnement_annuel?`, `plafond_kwh` | abonnement et plafond |
 | `energy_cost/masquer` | `statistic_id`, `masquee` (bool) | masque ou réaffiche une mesure dans « Nouvelles mesures » |
 
