@@ -97,6 +97,8 @@ Le bandeau **Nouvelles mesures**, affiché à un administrateur seulement, liste
 
 Un clic sur la carte d'un appareil ouvre sa **fiche** : nom, mesure d'énergie, groupe, « Supprimer » (avec confirmation) et « Enregistrer ». Une erreur s'affiche sous le champ concerné.
 
+Au-dessus de la liste des mesures, une **recherche** la réduit pendant la frappe. Elle trouve une mesure par son nom ou son identifiant, sans tenir compte des majuscules ni des accents : « pac eau » trouve « PAC Énergie eau ». Chaque mot tapé doit apparaître. La mesure choisie reste toujours dans la liste. Échap vide la recherche ; un second Échap ferme la fiche.
+
 ### Groupes
 
 Quand un compteur en englobe d'autres, déclarez-le comme groupe plutôt que comme appareil, sinon les appareils qu'il contient sont comptés deux fois. Un groupe a :
