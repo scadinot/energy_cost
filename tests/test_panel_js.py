@@ -262,7 +262,8 @@ SCENARIOS_ECRITURE = [
     {"nom": "ecrFicheException", "donnees": "ecr", "admin": True,
      "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
      "ecritures": {"energy_cost/appareil/enregistrer": {"exception": "Connection lost"}}},
-    {"nom": "ecrMesureNouveauRefus", "donnees": "ecr", "admin": True,
+    # La relecture qui suit le refus montre l'appareil créé par le premier appel.
+    {"nom": "ecrMesureNouveauRefus", "donnees": "ecr", "admin": True, "relecture": "ecrSuivi",
      "etapes": [["deposer", "mesure:sensor.shelly_plug_10_energy", "nouveau"]],
      "ecritures": {
          "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
@@ -288,6 +289,18 @@ SCENARIOS_ECRITURE = [
     {"nom": "ecrOccupeFiche", "donnees": "ecr", "admin": True, "etapes": [
         ["clic", "fiche-appareil", "nuc"], ENREGISTRER, ENREGISTRER, ["photo", "fiche"], ["liberer"]],
      "ecritures": {"energy_cost/appareil/enregistrer": {"retenue": {"config": ECR, "id": "nuc"}}}},
+    # Élément introuvable ou appel en échec : la configuration est relue (NUC renommé et
+    # déplacé ailleurs entre-temps), le message reste affiché.
+    {"nom": "ecrRefusRelu", "donnees": "ecr", "admin": True, "relecture": "ecrDeplace",
+     "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
+    {"nom": "ecrExceptionRelu", "donnees": "ecr", "admin": True, "relecture": "ecrDeplace",
+     "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"exception": "Connection lost"}}},
+    {"nom": "ecrFicheIntrouvable", "donnees": "ecr", "admin": True, "relecture": "ecrDeplace",
+     "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
+     "ecritures": {"energy_cost/appareil/enregistrer": {
+         "erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
 ]
 
 
@@ -320,6 +333,7 @@ def rendu(tmp_path_factory) -> dict:
         "configMasqueesSeules": _config(REF, masquees=MASQUEES),
         "ecr": ECR,
         "ecrDeplace": ECR_DEPLACE,
+        "ecrSuivi": ECR_SUIVI,
         "ecrAbonne": _config_ecriture(abonnement=245.0),
         "ecrEchappe": ECR_ECHAPPE,
         "scenariosConfig": SCENARIOS_CONFIG + SCENARIOS_ECRITURE,
@@ -1039,3 +1053,35 @@ def test_curseur_interdit_pendant_l_enregistrement(rendu):
     selecteurs = [s.strip() for s in regle.group(1).split(",")]
     for cible in (".carte-app", ".mesure", ".poignee"):
         assert f":host([occupe]) {cible}" in selecteurs
+
+
+def _lectures(resultat: dict) -> int:
+    """Lectures de `energy_cost/config` (l'ouverture de l'écran en fait une)."""
+    return sum(1 for c in resultat["calls"] if c["type"] == "energy_cost/config")
+
+
+def test_relecture_apres_introuvable_ou_echec(rendu):
+    """Refus « introuvable » ou appel en échec : écran relu, message gardé."""
+    for nom in ("ecrRefusRelu", "ecrExceptionRelu"):
+        r = rendu[nom]
+        assert _lectures(r) == 2, nom
+        colonnes = _colonnes(r["html"])
+        assert "NUC serveur" in _cartes(colonnes["info"]), nom
+        assert "NUC" not in _cartes(colonnes["seuls"]), nom
+    assert _alerte(rendu["ecrRefusRelu"]["html"]) == MSG_INTROUVABLE
+    assert _alerte(rendu["ecrExceptionRelu"]["html"]).startswith("L'enregistrement a échoué")
+    # Fiche : gardée ouverte avec le message, l'arrière-plan relu.
+    fiche = rendu["ecrFicheIntrouvable"]
+    assert _lectures(fiche) == 2
+    assert _alerte(_fiche(fiche["html"])) == MSG_INTROUVABLE
+    assert "NUC serveur" in _cartes(_colonnes(fiche["html"])["info"])
+
+
+def test_refus_ordinaire_sans_relecture(rendu):
+    assert _lectures(rendu["ecrFicheErreur"]) == 1
+
+
+def test_texte_introuvable_partage_avec_le_panneau():
+    source = (Path(__file__).parent.parent / "custom_components" / "energy_cost" / "frontend"
+              / "energy_cost_panel.js").read_text(encoding="utf-8")
+    assert f"const MSG_INTROUVABLE = '{MSG_INTROUVABLE}';" in source

@@ -231,16 +231,21 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
   // puis étapes (clic, saisir, deposer, glisser, touche, photo) et réponses des écritures.
   // `ecritures` : type de commande -> réponse ({config, id}, {erreur}, ou {exception} qui
   // fait échouer l'appel) ; une liste est consommée dans l'ordre. `{retenue: réponse}` :
-  // l'appel reste en cours jusqu'à l'étape `liberer`.
+  // l'appel reste en cours jusqu'à l'étape `liberer`. `relecture` : données renvoyées
+  // aux lectures de la configuration qui suivent la première.
   for (const sc of donnees.scenariosConfig || []) {
     const conf = donnees[sc.donnees];
     const ecritures = sc.ecritures || {};
     const pendant = []; // écran au moment de chaque écriture
     const occupePendant = []; // attribut `occupe` de l'hôte au moment de chaque écriture
     const retenues = [];
+    let lectures = 0;
     let courant = null;
     const c = await ouvrir((msg) => {
-      if (msg.type === 'energy_cost/config') return conf;
+      if (msg.type === 'energy_cost/config') {
+        lectures += 1;
+        return lectures > 1 && sc.relecture ? donnees[sc.relecture] : conf;
+      }
       if (!(msg.type in ecritures)) return donnees.jour;
       pendant.push(courant ? courant.el.shadowRoot.innerHTML : '');
       occupePendant.push(!!(courant && courant.el.attributs && courant.el.attributs.occupe));

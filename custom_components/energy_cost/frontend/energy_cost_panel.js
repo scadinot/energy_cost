@@ -29,6 +29,8 @@ const NOUVEAU_GROUPE = 'Nouveau groupe';
 const NOM_RESTE = 'Autres';
 // Avis d'une action refusée parce qu'une écriture est en cours.
 const MSG_OCCUPE = 'Enregistrement en cours…';
+// Début du refus « élément introuvable » du serveur (MSG_INTROUVABLE de regles.py).
+const MSG_INTROUVABLE = 'Élément introuvable : la configuration a peut-être changé ailleurs.';
 // Actions qui ouvrent une fiche : type de fiche (l'identifiant vient de data-valeur).
 const FICHES = {
   'fiche-appareil': 'appareil', 'fiche-groupe': 'groupe', 'nouveau-groupe': 'groupe',
@@ -763,12 +765,15 @@ class EnergyCostPanel extends HTMLElement {
 
   // Une commande d'écriture. Ne lève jamais : un appel qui échoue devient
   // `{erreur: {champ: null, message}}`, comme un refus. En succès, l'écran se
-  // redessine avec la configuration renvoyée.
+  // redessine avec la configuration renvoyée. Après un appel en échec ou un élément
+  // introuvable, l'écran est sans doute périmé : la configuration est relue (l'appelant
+  // affiche ensuite le message).
   async _ecrire(msg) {
     let r;
     try {
       r = await this._hass.callWS(msg);
     } catch (e) {
+      await this._relireConfig();
       return { erreur: { champ: null, message: messageEchec(e) } };
     }
     if (!r || (!r.config && !r.erreur)) {
@@ -777,8 +782,23 @@ class EnergyCostPanel extends HTMLElement {
     if (r.config) {
       this._config = r.config;
       this._rendre();
+    } else if (String(r.erreur.message || '').startsWith(MSG_INTROUVABLE)) {
+      await this._relireConfig();
     }
     return r;
+  }
+
+  // Relecture de la configuration après une écriture ratée. En cas d'échec, l'écran
+  // est gardé tel quel (pas « Données indisponibles », qui cacherait le message) ;
+  // rien ne change si l'utilisateur a quitté l'écran Configuration entre-temps.
+  async _relireConfig() {
+    let c;
+    try {
+      c = await this._hass.callWS({ type: 'energy_cost/config' });
+    } catch (e) {
+      return;
+    }
+    if (c && this._vue === 'config') this._config = c;
   }
 
   // Un geste d'écriture à la fois : un second geste pendant un appel est refusé,
