@@ -36,7 +36,7 @@ Le panneau **Energy Cost** s'ouvre sur la journée en cours, jusqu'à la derniè
 
 - un résumé, par exemple « 7 compteurs · 2 groupes · 19 appareils · ⚠ 2 mesures muettes » ;
 - la carte **Maison** : les compteurs, dans l'ordre des périodes, avec leur statistique et le prix du kWh tel que HA l'a compté (dernier jour où la période a servi), puis l'abonnement et le plafond de saut ;
-- les mesures en kWh pas encore suivies (**Nouvelles mesures**) ;
+- les mesures en kWh pas encore suivies (**Nouvelles mesures**, pour un administrateur seulement) ;
 - les appareils qui ne sont dans aucun groupe, puis un groupe par colonne, avec ses membres et la règle de son reste.
 
 Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison (sur l'heure actuelle pour les compteurs de la maison), ou « jamais mesuré ». Un administrateur y modifie la configuration ; les autres utilisateurs la voient en lecture seule.
@@ -71,7 +71,7 @@ Toute la configuration se fait dans l'écran **Configuration** du panneau Energy
 
 À la mise à jour, la configuration de la 0.3.x est reprise toute seule : compteurs, appareils, groupes, abonnement et plafond, avec leurs identifiants. L'ancienne forme est gardée en copie dans les données de l'entrée (clé `avant_0_4`), au cas où il faudrait la reconstruire à la main.
 
-Seul un **administrateur** modifie la configuration. Les autres utilisateurs voient le même écran en lecture seule : ni poignées, ni boutons d'ajout, et aucune fiche ne s'ouvre.
+Seul un **administrateur** modifie la configuration ; lui seul voit aussi le bandeau **Nouvelles mesures** et « Voir les masquées ». Les autres utilisateurs voient les colonnes et la carte **Maison** en consultation seule, avec la mention « Consultation seule : seul un administrateur peut modifier la configuration. » : ni poignées, ni boutons d'ajout, et aucune fiche ne s'ouvre.
 
 ### Compteurs de la maison
 
@@ -79,7 +79,7 @@ Les compteurs sont dans la carte **Maison** : « Ouvrir » la déplie, chaque co
 
 - la **période tarifaire** : Base, Bleu HC, Bleu HP, Blanc HC, Blanc HP, Rouge HC ou Rouge HP ;
 - sa **statistique d'énergie** (en kWh, avec somme) ;
-- sa **statistique de coût** (total en euros, avec somme), facultative. Laissée vide, elle prend `<index>_cost` si cette statistique existe. Sans statistique de coût, les heures de ce compteur ont un prix inconnu, affiché « — ».
+- sa **statistique de coût** (total en euros, avec somme), facultative. Laissée vide, elle prend `<index>_cost` seulement si cette statistique existe et est un coût en euros. Sans statistique de coût, les heures de ce compteur ont un prix inconnu, affiché « — ».
 
 À l'installation, l'assistant propose, cochées, les statistiques d'énergie qui ont une statistique de coût jumelle (`<index>_cost`). Ce sont les coûts que le tableau Énergie enregistre pour chaque index déclaré avec un prix. Pour les index de la téléinfo, la période est devinée d'après leur nom. Ensuite, tout se poursuit dans le panneau.
 
@@ -89,7 +89,7 @@ Chez un abonné Tempo qui était en Base avant, on garde les sept index : celui 
 
 Un appareil a un nom et une statistique d'énergie, par exemple celle d'une prise ou d'une pince Shelly. Une même statistique ne peut servir qu'à un seul appareil.
 
-Le bandeau **Nouvelles mesures** liste les mesures en kWh de Home Assistant que l'extension ne suit pas encore :
+Le bandeau **Nouvelles mesures**, affiché à un administrateur seulement, liste les mesures en kWh de Home Assistant que l'extension ne suit pas encore :
 
 - **Suivre** crée un appareil seul, nommé d'après la mesure ;
 - **Masquer** la retire de la liste ; « Voir les masquées » les retrouve, avec « Réafficher » ;

@@ -14,7 +14,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - Écran **Configuration** du panneau : c'est désormais le seul configurateur de l'extension.
   - Les groupes sont des colonnes : « Appareils seuls », un groupe par colonne, puis une zone « Nouveau groupe ». Glisser un appareil vers une colonne le change de groupe ; la carte reste à sa place, grisée, pendant l'enregistrement et revient en cas d'erreur.
-  - Bandeau **Nouvelles mesures** : les mesures en kWh de HA pas encore suivies. « Suivre » crée un appareil, « Masquer » retire la mesure de la liste, « Voir les masquées » la réaffiche. Une mesure peut aussi être glissée dans un groupe.
+  - Bandeau **Nouvelles mesures** (administrateur) : les mesures en kWh de HA pas encore suivies. « Suivre » crée un appareil, « Masquer » retire la mesure de la liste, « Voir les masquées » la réaffiche. Une mesure peut aussi être glissée dans un groupe.
   - Fiches de compteur, d'appareil, de groupe et de réglages (abonnement, plafond), avec suppression confirmée. Une erreur s'affiche sous le champ concerné.
   - Un groupe vide (sans compteur ni membre) est gardé et affiché, avec une pastille neutre. Le calcul l'ignore.
   - Sur téléphone, pas de glisser : on passe par les fiches et par les boutons « Suivre » et « Masquer ».
