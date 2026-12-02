@@ -132,6 +132,7 @@ SCENARIOS_CONFIG = [
     {"nom": "configRicheLecture", "donnees": "configRiche"},
     {"nom": "configRicheLectureMaison", "donnees": "configRiche", "clics": [["maison", None]]},
     {"nom": "configRicheEtroit", "donnees": "configRiche", "admin": True, "narrow": True},
+    {"nom": "configRicheDevenuEtroit", "donnees": "configRiche", "admin": True, "devientEtroit": True},
     {"nom": "configNombreuses", "donnees": "configNombreuses", "admin": True},
     {"nom": "configNombreusesTout", "donnees": "configNombreuses", "admin": True,
      "clics": [["tout-a-suivre", None]]},
@@ -487,6 +488,13 @@ def test_config_etroit_sans_glisser(rendu):
     assert "draggable" not in html
     assert 'data-action="fiche-appareil" data-valeur="c"' in html
     assert 'data-action="suivre"' in html
+
+
+def test_config_devenu_etroit_redessine(rendu):
+    """La largeur se réduit, écran ouvert : plus rien ne se glisse."""
+    html = rendu["configRicheDevenuEtroit"]["html"]
+    assert "draggable" not in html
+    assert 'data-action="fiche-appareil" data-valeur="c"' in html
 
 
 def test_config_maison_repliee_puis_ouverte(rendu):

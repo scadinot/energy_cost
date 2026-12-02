@@ -199,6 +199,7 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     declencher(c.el, 'click', 'vue', 'config');
     await attendre();
     for (const [action, valeur] of sc.clics || []) declencher(c.el, 'click', action, valeur);
+    if (sc.devientEtroit) c.el.narrow = true; // largeur réduite écran ouvert
     result[sc.nom] = etat(c);
   }
 
