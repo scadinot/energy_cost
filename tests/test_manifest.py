@@ -12,7 +12,7 @@ def test_manifest():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert data["domain"] == "energy_cost"
     assert data["name"] == "Energy Cost"
-    assert data["version"] == "0.4.1"
+    assert data["version"] == "0.5.0"
     assert data["single_config_entry"] is True
     assert data["config_flow"] is True
     assert data["iot_class"] == "calculated"

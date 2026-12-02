@@ -314,6 +314,34 @@ SCENARIOS_ECRITURE = [
          "retenue": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}}}}},
 ]
 
+# Fiches : recherche dans la liste des mesures.
+PAC_EAU = _mesure_a_suivre("sensor.pac_eau_energy", "PAC Énergie eau")
+FOUR = _mesure_a_suivre("sensor.four_energy", "Four cuisine")
+ECR_FILTRE = _config_ecriture(a_suivre=(SHELLY_10, PAC_EAU, FOUR))
+MSG_AUCUNE = "Aucune mesure ne correspond"
+REFUS_MESURE = {"energy_cost/appareil/enregistrer": {
+    "erreur": {"champ": "stat_energie", "message": MSG_COMPTEUR}}}
+SCENARIOS_FILTRE = [
+    {"nom": "filtre", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["photo", "ouverte"],
+        ["filtrer", "stat_energie", "ENERGIE  eau"], ["options", "stat_energie", "accents"],
+        ["saisir", "stat_energie", "sensor.pac_eau_energy"],
+        ["filtrer", "stat_energie", "pac eau"], ["options", "stat_energie", "choisieTrouvee"],
+        ["filtrer", "stat_energie", "nuc"], ["options", "stat_energie", "autreTrouvee"],
+        ["filtrer", "stat_energie", "four"], ["options", "stat_energie", "epinglee"],
+        ["filtrer", "stat_energie", "zz"], ["options", "stat_energie", "aucune"],
+        ["filtrer", "stat_energie", "four"], ENREGISTRER],
+     "ecritures": REFUS_MESURE},
+    {"nom": "filtreEchappe", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", '<b>"'], ENREGISTRER],
+     "ecritures": REFUS_MESURE},
+    {"nom": "filtreEchap", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "four"],
+        ["toucheFiltre", "stat_energie", "four"], ["photo", "garde"],
+        ["options", "stat_energie", "apresEchap"],
+        ["filtrer", "stat_energie", ""], ["toucheFiltre", "stat_energie", ""]]},
+]
+
 
 def _texte(html: str) -> str:
     """Texte visible : balises retirées, espaces insécables normalisés."""
@@ -348,7 +376,8 @@ def rendu(tmp_path_factory) -> dict:
         "ecrSansNuc": _config_ecriture((ODYSSEY_SEUL,)),
         "ecrAbonne": _config_ecriture(abonnement=245.0),
         "ecrEchappe": ECR_ECHAPPE,
-        "scenariosConfig": SCENARIOS_CONFIG + SCENARIOS_ECRITURE,
+        "ecrFiltre": ECR_FILTRE,
+        "scenariosConfig": SCENARIOS_CONFIG + SCENARIOS_ECRITURE + SCENARIOS_FILTRE,
         "moisGroupesMuet": _mois([
             _jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"]))
         ]),
@@ -1114,3 +1143,98 @@ def test_relecture_redessine_meme_fiche_fermee(rendu):
     assert _lectures(r) == 2
     assert 'role="dialog"' not in r["html"]
     assert "NUC serveur" in _cartes(_colonnes(r["html"])["info"])
+
+
+# --- Fiches : recherche dans la liste des mesures ---------------------------------
+
+
+def _options(html: str) -> list[dict]:
+    """Options d'une liste : valeur, texte, choisie, désactivée."""
+    return [
+        {"valeur": unescape(m.group(2)) if m.group(2) is not None else None,
+         "texte": _texte(m.group(4)).strip(),
+         "choisie": " selected" in m.group(3), "inactive": " disabled" in m.group(3)}
+        for m in re.finditer(r'<option( value="([^"]*)")?([^>]*)>(.*?)</option>', html, re.S)
+    ]
+
+
+def _valeurs(html: str) -> set:
+    return {o["valeur"] for o in _options(html) if o["valeur"]}
+
+
+def _select_mesure(fiche: str) -> str:
+    return re.search(r'<select [^>]*data-valeur="stat_energie"[^>]*>(.*?)</select>', fiche, re.S).group(1)
+
+
+def test_filtre_dans_les_fiches_de_mesure(rendu):
+    """Appareil, groupe et compteur ont la recherche ; les réglages n'ont pas de mesure."""
+    for fiche in (rendu["filtre"]["photos"]["ouverte"], rendu["ecrFermer"]["photos"]["ouverte"],
+                  rendu["ecrNouveauCompteur"]["photos"]["ouverte"]):
+        champ = re.search(r'<input [^>]*data-action="filtre-mesure"[^>]*>', _fiche(fiche)).group(0)
+        assert 'type="search"' in champ and 'data-valeur="stat_energie"' in champ
+        assert 'aria-controls="fiche-stat_energie"' in champ
+        assert 'value=""' in champ
+    assert "filtre-mesure" not in _fiche(rendu["ecrReglagesVide"]["photos"]["ouverte"])
+
+
+def test_filtre_sans_casse_ni_accents(rendu):
+    """« ENERGIE  eau » trouve « PAC Énergie eau » : chaque mot, sans casse ni accents."""
+    accents = rendu["filtre"]["photos"]["accents"]
+    assert _valeurs(accents) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    assert [o["valeur"] for o in _options(accents) if o["choisie"]] == ["sensor.nuc_energy"]
+
+
+def test_filtre_garde_la_mesure_choisie(rendu):
+    """La mesure choisie reste dans la liste, même hors filtre : rien ne change en silence."""
+    epinglee = rendu["filtre"]["photos"]["epinglee"]
+    assert _valeurs(epinglee) == {"sensor.nuc_energy", "sensor.pac_eau_energy", "sensor.four_energy"}
+    assert [o["valeur"] for o in _options(epinglee) if o["choisie"]] == ["sensor.pac_eau_energy"]
+
+
+def test_filtre_sans_resultat(rendu):
+    aucune = rendu["filtre"]["photos"]["aucune"]
+    assert _valeurs(aucune) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    inactives = [o for o in _options(aucune) if o["inactive"]]
+    assert [o["texte"] for o in inactives] == [MSG_AUCUNE]
+    assert not inactives[0]["choisie"]
+
+
+def test_filtre_enregistre_la_mesure_choisie(rendu):
+    assert _ecritures(rendu["filtre"]) == [{
+        "type": "energy_cost/appareil/enregistrer", "ident": "nuc", "nom": "NUC",
+        "stat_energie": "sensor.pac_eau_energy", "groupe": None,
+    }]
+
+
+def test_filtre_garde_apres_redessin(rendu):
+    """Après un refus, la fiche redessinée garde la recherche et la liste filtrée."""
+    fiche = _fiche(rendu["filtre"]["html"])
+    assert re.search(r'<input [^>]*data-action="filtre-mesure"[^>]*value="four"', fiche)
+    assert _valeurs(_select_mesure(fiche)) == {
+        "sensor.nuc_energy", "sensor.pac_eau_energy", "sensor.four_energy"}
+
+
+def test_filtre_echappe(rendu):
+    fiche = _fiche(rendu["filtreEchappe"]["html"])
+    assert 'value="&lt;b&gt;&quot;"' in fiche
+    assert '<b>"' not in fiche
+
+
+def test_echap_dans_la_recherche(rendu):
+    """Échap vide d'abord la recherche ; la fiche ne se ferme qu'avec une recherche vide."""
+    r = rendu["filtreEchap"]
+    assert 'role="dialog"' in r["photos"]["garde"]
+    # Le panneau vide lui-même la recherche (tous les navigateurs ne le font pas) : liste entière.
+    assert _valeurs(r["photos"]["apresEchap"]) == {
+        "sensor.nuc_energy", "sensor.shelly_plug_10_energy", "sensor.pac_eau_energy",
+        "sensor.four_energy", "sensor.vieux_energy"}
+    assert 'role="dialog"' not in r["html"]
+
+
+def test_filtre_aucune_reservee_aux_recherches_vides(rendu):
+    """La mesure choisie ou enregistrée qui correspond compte : pas de « Aucune mesure »."""
+    photos = rendu["filtre"]["photos"]
+    assert _valeurs(photos["choisieTrouvee"]) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    assert _valeurs(photos["autreTrouvee"]) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    for nom in ("choisieTrouvee", "autreTrouvee"):
+        assert not [o for o in _options(photos[nom]) if o["inactive"]], nom

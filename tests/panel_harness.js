@@ -8,11 +8,13 @@ const vm = require('vm');
 
 // --- DOM minimal ------------------------------------------------------------
 class FakeRoot {
-  constructor() { this._html = ''; this.listeners = {}; }
+  constructor() { this._html = ''; this.listeners = {}; this.elements = {}; }
   set innerHTML(v) { this._html = v; }
   get innerHTML() { return this._html; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   querySelector() { return null; }
+  // Élément mis à jour sur place (liste de mesures filtrée) : son contenu est relevé.
+  getElementById(id) { return (this.elements[id] = this.elements[id] || { id, innerHTML: '' }); }
 }
 class FakeHTMLElement {
   attachShadow() { this.shadowRoot = new FakeRoot(); return this.shadowRoot; }
@@ -90,9 +92,17 @@ function saisir(el, cle, valeur) {
   const ev = { target: { ...t, closest: () => t } };
   for (const fn of el.shadowRoot.listeners.change || []) fn(ev);
 }
-// Touche du clavier (Échap…).
-function toucher(el, key) {
-  const ev = { key, preventDefault() {}, target: { closest: () => null } };
+// Frappe dans la recherche d'une liste de mesures (événement `input`).
+function filtrer(el, cle, valeur) {
+  const t = { dataset: { action: 'filtre-mesure', valeur: cle }, value: valeur };
+  const ev = { target: { ...t, closest: () => t } };
+  for (const fn of el.shadowRoot.listeners.input || []) fn(ev);
+}
+// Touche du clavier (Échap…), hors champ ou dans la recherche `cle` qui contient `valeur`.
+function toucher(el, key, cle, valeur) {
+  const t = cle === undefined ? { closest: () => null }
+    : { dataset: { action: 'filtre-mesure', valeur: cle }, value: valeur, closest: () => null };
+  const ev = { key, preventDefault() {}, target: t };
   for (const fn of el.shadowRoot.listeners.keydown || []) fn(ev);
 }
 
@@ -268,6 +278,12 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
       else if (genre === 'deposer') deposer(c.el, a, b);
       else if (genre === 'glisser') glisse = glisser(c.el, a);
       else if (genre === 'touche') toucher(c.el, a);
+      else if (genre === 'toucheFiltre') toucher(c.el, 'Escape', a, b);
+      else if (genre === 'filtrer') filtrer(c.el, a, b);
+      else if (genre === 'options') {
+        const sel = c.el.shadowRoot.elements[`fiche-${a}`];
+        photos[b] = sel ? sel.innerHTML : null;
+      }
       else if (genre === 'photo') photos[a] = c.el.shadowRoot.innerHTML;
       else if (genre === 'liberer') for (const ok of retenues.splice(0)) ok();
       else throw new Error(`étape inconnue : ${genre}`);

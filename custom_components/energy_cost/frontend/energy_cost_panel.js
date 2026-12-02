@@ -31,6 +31,8 @@ const NOM_RESTE = 'Autres';
 const MSG_OCCUPE = 'Enregistrement en cours…';
 // Début du refus « élément introuvable » du serveur (MSG_INTROUVABLE de regles.py).
 const MSG_INTROUVABLE = 'Élément introuvable : la configuration a peut-être changé ailleurs.';
+// Recherche d'une mesure sans résultat.
+const MSG_AUCUNE_MESURE = 'Aucune mesure ne correspond';
 // Actions qui ouvrent une fiche : type de fiche (l'identifiant vient de data-valeur).
 const FICHES = {
   'fiche-appareil': 'appareil', 'fiche-groupe': 'groupe', 'nouveau-groupe': 'groupe',
@@ -53,6 +55,8 @@ const pourcent = (p) => {
   return `${Math.round(p * 100)} %`;
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Texte comparé par la recherche : sans casse ni accents (« Énergie » = « energie »).
+const normaliser = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* --------------------------------------------------------------- dates */
@@ -318,6 +322,7 @@ class EnergyCostPanel extends HTMLElement {
     this._jeton = 0;
     this.shadowRoot.addEventListener('click', (ev) => this._surClic(ev));
     this.shadowRoot.addEventListener('change', (ev) => this._surChangement(ev));
+    this.shadowRoot.addEventListener('input', (ev) => this._surSaisie(ev));
     this.shadowRoot.addEventListener('keydown', (ev) => this._surTouche(ev));
     this.shadowRoot.addEventListener('dragstart', (ev) => this._surGlisser(ev));
     this.shadowRoot.addEventListener('dragover', (ev) => this._surSurvol(ev));
@@ -495,7 +500,17 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _surTouche(ev) {
-    if (ev.key === 'Escape' && this._fiche) {
+    if (ev.key !== 'Escape') return;
+    // Échap dans une recherche non vide la vide, sans fermer la fiche. Le panneau le fait
+    // lui-même : tous les navigateurs ne vident pas un champ `search` sur Échap.
+    const t = ev.target;
+    if (t && t.dataset && t.dataset.action === 'filtre-mesure' && t.value) {
+      if (ev.preventDefault) ev.preventDefault();
+      t.value = '';
+      this._surSaisie({ target: t });
+      return;
+    }
+    if (this._fiche) {
       if (ev.preventDefault) ev.preventDefault();
       this._fermerFiche();
     }
@@ -1084,6 +1099,50 @@ class EnergyCostPanel extends HTMLElement {
     this._focaliser('[role="dialog"] [aria-invalid="true"]');
   }
 
+  // Options de la liste des mesures de la fiche ouverte : l'actuelle, les nouvelles, les
+  // masquées, réduites par la recherche. La mesure choisie et l'option vide restent
+  // toujours : l'enregistrement envoie la valeur choisie, la liste ne doit pas en montrer une autre.
+  _optionsMesures(c, cle, origine) {
+    const f = this._fiche;
+    const v = f.valeurs;
+    let vide = null;
+    if (f.type === 'groupe') vide = 'Aucun compteur';
+    else if (f.type === 'compteur' && f.id == null) vide = 'Choisir une mesure…';
+    const mots = normaliser((f.filtres && f.filtres[cle]) || '').split(/\s+/).filter(Boolean);
+    const trouve = (m) => mots.every((x) => normaliser(`${m.nom} ${m.statistic_id}`).includes(x));
+    const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
+    const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
+    const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x));
+    // Toute option qui correspond compte, gardée d'office ou non : « Aucune mesure »
+    // est réservé aux recherches vraiment sans résultat.
+    let trouvees = autres.filter((x) => trouve({ nom: '', statistic_id: x })).length;
+    const groupeOptions = (titre, lst) => {
+      const gardees = lst.filter((m) => m.statistic_id === v[cle] || trouve(m));
+      trouvees += gardees.filter(trouve).length;
+      return gardees.length ? `<optgroup label="${titre}">`
+        + gardees.map((m) => option(m.statistic_id, `${esc(m.nom)} — ${esc(m.statistic_id)}`, m.statistic_id === v[cle])).join('')
+        + '</optgroup>' : '';
+    };
+    const groupes = groupeOptions('Nouvelles mesures', c.a_suivre) + groupeOptions('Masquées', c.masquees);
+    return (vide ? option('', esc(vide), !v[cle]) : '')
+      + autres.map((x) => option(x, esc(x), x === v[cle])).join('')
+      + (mots.length && !trouvees ? `<option value="" disabled>${MSG_AUCUNE_MESURE}</option>` : '')
+      + groupes;
+  }
+
+  // Frappe dans une recherche de mesure : seule la liste change, le champ garde le focus.
+  _surSaisie(ev) {
+    const t = ev.target;
+    if (!(t && t.dataset && t.dataset.action === 'filtre-mesure' && this._fiche && this._config)) return;
+    const cle = t.dataset.valeur;
+    this._fiche.filtres = { ...this._fiche.filtres, [cle]: t.value };
+    const liste = this.shadowRoot.getElementById && this.shadowRoot.getElementById(`fiche-${cle}`);
+    if (!liste) return;
+    const f = this._fiche;
+    const origine = (f.id != null && this._valeursFiche(f.type, f.id)) || {};
+    liste.innerHTML = this._optionsMesures(this._config, cle, origine);
+  }
+
   _rendreFiche(c) {
     const f = this._fiche;
     const v = f.valeurs;
@@ -1105,17 +1164,13 @@ class EnergyCostPanel extends HTMLElement {
       + ` value="${esc(v[cle] == null ? '' : v[cle])}"${extra}>`;
     const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
     const liste = (cle, options) => `<select ${attributs(cle)}>${options}</select>`;
-    // Mesures proposées : l'actuelle, les nouvelles, les masquées.
-    const mesures = (cle, vide) => {
-      const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
-      const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x));
-      const groupeOptions = (titre, lst) => (lst.length ? `<optgroup label="${titre}">`
-        + lst.map((m) => option(m.statistic_id, `${esc(m.nom)} — ${esc(m.statistic_id)}`, m.statistic_id === v[cle])).join('')
-        + '</optgroup>' : '');
-      return liste(cle, (vide ? option('', esc(vide), !v[cle]) : '')
-        + autres.map((x) => option(x, esc(x), x === v[cle])).join('')
-        + groupeOptions('Nouvelles mesures', c.a_suivre)
-        + groupeOptions('Masquées', c.masquees));
+    // Mesure : une recherche, puis la liste (mise à jour sur place pendant la frappe).
+    const mesures = (cle) => {
+      const filtre = (f.filtres && f.filtres[cle]) || '';
+      return `<input type="search" class="saisie" data-action="filtre-mesure" data-valeur="${cle}"`
+        + ` value="${esc(filtre)}" placeholder="Rechercher par nom ou identifiant…"`
+        + ` aria-label="Rechercher une mesure" aria-controls="fiche-${cle}" autocomplete="off" spellcheck="false">`
+        + liste(cle, this._optionsMesures(c, cle, origine));
     };
 
     let titre;
@@ -1125,7 +1180,7 @@ class EnergyCostPanel extends HTMLElement {
     if (f.type === 'appareil') {
       titre = `Appareil « ${esc(nom)} »`;
       corps = bloc('nom', 'Nom', texte('nom'))
-        + bloc('stat_energie', "Mesure d'énergie", mesures('stat_energie', null))
+        + bloc('stat_energie', "Mesure d'énergie", mesures('stat_energie'))
         + bloc('groupe', 'Groupe', liste('groupe', option('', 'Aucun (appareil seul)', !v.groupe)
           + c.groupes.filter((g) => !g.enCours).map((g) => option(g.id, esc(g.nom), g.id === v.groupe)).join('')));
       confirmation = `Supprimer l'appareil « ${nom} » ? Il disparaît des écrans Jour et Mois ; `
@@ -1133,7 +1188,7 @@ class EnergyCostPanel extends HTMLElement {
     } else if (f.type === 'groupe') {
       titre = f.id == null ? 'Nouveau groupe' : `Groupe « ${esc(nom)} »`;
       corps = bloc('nom', 'Nom', texte('nom'))
-        + bloc('stat_energie', 'Compteur du groupe', mesures('stat_energie', 'Aucun compteur'),
+        + bloc('stat_energie', 'Compteur du groupe', mesures('stat_energie'),
           'Facultatif. Sans compteur, le total du groupe est la somme de ses membres.')
         + bloc('nom_reste', 'Nom du reste', texte('nom_reste'),
           `Part du compteur que les membres ne mesurent pas ; « ${NOM_RESTE} » si vide.`);
@@ -1144,8 +1199,7 @@ class EnergyCostPanel extends HTMLElement {
       const periodes = PERIODES[v.periode] ? Object.keys(PERIODES) : [...Object.keys(PERIODES), v.periode];
       corps = bloc('periode', 'Période', liste('periode',
         periodes.map((k) => option(k, esc(libelle(k)), k === v.periode)).join('')))
-        + bloc('stat_energie', "Index d'énergie (kWh)",
-          mesures('stat_energie', f.id == null ? 'Choisir une mesure…' : null))
+        + bloc('stat_energie', "Index d'énergie (kWh)", mesures('stat_energie'))
         + bloc('stat_cout', 'Coût total (€)', texte('stat_cout', ' spellcheck="false"'),
           'Facultatif. Vide : la statistique « index_cost » si elle existe.');
       confirmation = `Supprimer le compteur ${libelle(origine.periode)} (${origine.stat_energie}) ? `

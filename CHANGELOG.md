@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.5.0] - 2026-12-02
+
+### Ajouté
+
+- Fiches d'appareil, de groupe et de compteur : une recherche au-dessus de la liste des mesures la réduit pendant la frappe. Elle porte sur le nom et l'identifiant, sans casse ni accents, et chaque mot tapé doit apparaître. La mesure choisie reste toujours dans la liste. Échap vide la recherche avant de fermer la fiche.
+
 ## [0.4.1] - 2026-12-02
 
 ### Corrigé
