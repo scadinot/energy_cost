@@ -25,7 +25,7 @@ PISCINE = "sensor.shelly_em_3_channel_1_energy"
 ODYSSEY = "sensor.shelly_plug_8_energy"
 FILTRATION = "sensor.filtration_energy"
 RYZEN = "sensor.ryzen_energy"
-LSI = "custom_components.energy_cost.config_flow.list_statistic_ids"
+LSI = "custom_components.energy_cost.regles.list_statistic_ids"
 
 
 def _stat(statistic_id: str, unit_class: str | None = "energy", has_sum: bool = True) -> dict:

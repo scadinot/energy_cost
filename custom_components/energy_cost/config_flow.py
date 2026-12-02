@@ -10,8 +10,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.statistics import list_statistic_ids
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -34,6 +32,7 @@ from .const import (
     CONF_STAT_COUT,
     CONF_STAT_ENERGIE,
     DOMAIN,
+    LIBELLES,
     NOM_RESTE_DEFAUT,
     PERIODES,
     PLAFOND_DEFAUT,
@@ -41,40 +40,10 @@ from .const import (
     SOUS_ENTREE_COMPTEUR,
     SOUS_ENTREE_GROUPE,
 )
+from .regles import SUFFIXE_COUT, est_cout, est_energie, lire_statistiques
 
 TITRE = "Energy Cost"
 CONF_COMPTEURS = "compteurs"
-SUFFIXE_COUT = "_cost"
-
-# Titre d'une sous-entrée compteur (donnée enregistrée, en français).
-LIBELLES = {
-    "base": "Base",
-    "bleu_hc": "Bleu HC",
-    "bleu_hp": "Bleu HP",
-    "blanc_hc": "Blanc HC",
-    "blanc_hp": "Blanc HP",
-    "rouge_hc": "Rouge HC",
-    "rouge_hp": "Rouge HP",
-}
-
-
-async def _statistiques(hass: HomeAssistant) -> dict[str, dict]:
-    """Statistiques à somme connues du recorder, par identifiant."""
-    lignes = await get_instance(hass).async_add_executor_job(
-        list_statistic_ids, hass, None, "sum"
-    )
-    return {ligne["statistic_id"]: ligne for ligne in lignes}
-
-
-def _est_energie(ligne: dict | None) -> bool:
-    return bool(ligne and ligne.get("has_sum") and ligne.get("unit_class") == "energy")
-
-
-def _est_cout(ligne: dict | None) -> bool:
-    """Total monétaire en euros (les `<index>_cost` du tableau Énergie sont en EUR)."""
-    unite = (ligne or {}).get("statistics_unit_of_measurement")
-    return bool(ligne and ligne.get("has_sum") and unite in ("EUR", "€"))
-
 
 def _deviner_periode(statistic_id: str) -> str | None:
     """Période d'après le nom des index de la téléinfo (`…creuses_jours_bleus`)."""
@@ -153,7 +122,7 @@ class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=TITRE, data={})
             return await self.async_step_periodes()
 
-        stats = await _statistiques(self.hass)
+        stats = await lire_statistiques(self.hass)
         # Index téléinfo (période devinable) en tête et cochés ; les autres
         # statistiques avec un coût (le gaz, par exemple) sont proposées sans être
         # cochées, pour ne pas les ajouter à l'électricité de la maison.
@@ -161,7 +130,7 @@ class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
             (
                 sid
                 for sid, ligne in stats.items()
-                if _est_energie(ligne) and _est_cout(stats.get(f"{sid}{SUFFIXE_COUT}"))
+                if est_energie(ligne) and est_cout(stats.get(f"{sid}{SUFFIXE_COUT}"))
             ),
             key=lambda sid: (_deviner_periode(sid) is None, sid),
         )
@@ -233,7 +202,7 @@ class CompteurSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         erreurs: dict[str, str] = {}
         if user_input is not None:
-            stats = await _statistiques(self.hass)
+            stats = await lire_statistiques(self.hass)
             energie = user_input[CONF_STAT_ENERGIE]
             cout = user_input.get(CONF_STAT_COUT) or None
             # Un index déclaré deux fois serait compté deux fois dans la maison.
@@ -244,16 +213,16 @@ class CompteurSubentryFlow(ConfigSubentryFlow):
             }
             if energie in deja:
                 erreurs[CONF_STAT_ENERGIE] = "deja_configure"
-            elif not _est_energie(stats.get(energie)):
+            elif not est_energie(stats.get(energie)):
                 erreurs[CONF_STAT_ENERGIE] = "pas_energie"
-            elif cout is not None and not _est_cout(stats.get(cout)):
+            elif cout is not None and not est_cout(stats.get(cout)):
                 # Un index d'énergie pris pour un coût ferait lire des kWh comme
                 # des euros (1 €/kWh) : seul un total en euros est accepté.
                 erreurs[CONF_STAT_COUT] = "pas_cout"
             else:
                 # Coût laissé vide : on prend la jumelle `<index>_cost` si elle existe.
                 jumelle = f"{energie}{SUFFIXE_COUT}"
-                if cout is None and _est_cout(stats.get(jumelle)):
+                if cout is None and est_cout(stats.get(jumelle)):
                     cout = jumelle
                 data = {
                     CONF_STAT_ENERGIE: energie,
@@ -308,10 +277,10 @@ class AppareilSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             energie = user_input[CONF_STAT_ENERGIE]
             deja = _stats_utilisees(self._get_entry(), moi)
-            stats = await _statistiques(self.hass)
+            stats = await lire_statistiques(self.hass)
             if energie in deja:
                 erreurs[CONF_STAT_ENERGIE] = "deja_configure"
-            elif not _est_energie(stats.get(energie)):
+            elif not est_energie(stats.get(energie)):
                 erreurs[CONF_STAT_ENERGIE] = "pas_energie"
             else:
                 nom = user_input[CONF_NOM].strip()
@@ -380,8 +349,8 @@ class GroupeSubentryFlow(ConfigSubentryFlow):
             membres = list(user_input.get(CONF_MEMBRES, []))
             if energie is not None and energie in _stats_utilisees(self._get_entry(), moi):
                 erreurs[CONF_STAT_ENERGIE] = "deja_configure"
-            elif energie is not None and not _est_energie(
-                (await _statistiques(self.hass)).get(energie)
+            elif energie is not None and not est_energie(
+                (await lire_statistiques(self.hass)).get(energie)
             ):
                 erreurs[CONF_STAT_ENERGIE] = "pas_energie"
             elif not membres:
