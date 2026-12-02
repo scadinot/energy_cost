@@ -14,7 +14,7 @@ from .calcul import Mesure, calculer_jour, calculer_mois
 from .configuration import decrire_configuration
 from .const import DOMAIN
 from .sources import (
-    JOURS_REFERENCE,
+    debut_historique,
     derniere_heure_compilee,
     fenetre_jour,
     lire_dernieres,
@@ -62,17 +62,19 @@ async def _limite(hass: HomeAssistant, data: EnergyCostData) -> datetime:
     return dt_util.now().replace(minute=0, second=0, microsecond=0)
 
 
-def _tranche(mesure: Mesure, debut: datetime, fin: datetime) -> Mesure:
+def _tranche(mesure: Mesure, debut: datetime, fin: datetime, plafond: float) -> Mesure:
     """Séries réduites à [debut, fin).
 
     Une statistique dont les lignes précèdent la tranche garde la fin de la
     dernière d'entre elles comme dernière mesure : lu dans un mois, un appareil
-    muet depuis le 3 l'est toujours « depuis le 3 » le 10, comme lu seul.
+    muet depuis le 3 l'est toujours « depuis le 3 » le 10, comme lu seul. Une
+    ligne vide ou un saut au-delà du plafond n'est pas une mesure, comme dans
+    le calcul d'un jour (`nettoyer`).
     """
     t0, t1 = debut.timestamp(), fin.timestamp()
     derniere = dict(mesure.derniere)
     for sid, serie in mesure.series.items():
-        avant = [t for t in serie if t < t0]
+        avant = [t for t, v in serie.items() if t < t0 and v is not None and v <= plafond]
         if avant:
             derniere[sid] = datetime.fromtimestamp(max(avant) + 3600, timezone.utc)
     return Mesure(
@@ -115,7 +117,7 @@ async def _jours(
         limite = limite_globale if limite_globale < fin_jour else None
         # Chaque jour ne voit que sa fenêtre (veille 6 h → lendemain 6 h) : calcul
         # linéaire sur un mois, et résultat identique seul ou dans un mois.
-        tranche = _tranche(mesure, *fenetre_jour(jour, tz))
+        tranche = _tranche(mesure, *fenetre_jour(jour, tz), data.plafond)
 
         async def calculer(refs: dict) -> dict:
             return await hass.async_add_executor_job(
@@ -141,7 +143,7 @@ async def _jours(
         ):
             if historique is None:
                 historique = await lire_prix_journaliers(
-                    hass, data.compteurs, debut - timedelta(days=JOURS_REFERENCE), fin
+                    hass, data.compteurs, debut_historique(debut), fin
                 )
             references = references_avant(historique, fenetre_jour(jour, tz)[0])
             if references:

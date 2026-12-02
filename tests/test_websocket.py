@@ -349,7 +349,7 @@ def test_tranche_garde_la_derniere_mesure() -> None:
     mesure = Mesure(series={"sensor.muet": {t3: 0.5}, "sensor.vivant": {t3: 1.0}}, derniere={})
     debut = datetime(2026, 11, 9, 6, tzinfo=PARIS)
     fin = datetime(2026, 11, 11, 6, tzinfo=PARIS)
-    tranche = _tranche(mesure, debut, fin)
+    tranche = _tranche(mesure, debut, fin, 15.0)
     assert tranche.series["sensor.muet"] == {}
     assert tranche.derniere["sensor.muet"] == datetime.fromtimestamp(t3 + 3600, timezone.utc)
 
@@ -361,7 +361,7 @@ def test_tranche_garde_la_derniere_mesure_connue() -> None:
     connue = datetime(2026, 6, 12, 8, tzinfo=timezone.utc)
     mesure = Mesure(series={}, derniere={"sensor.piscine": connue})
     debut = datetime(2026, 11, 9, 6, tzinfo=PARIS)
-    tranche = _tranche(mesure, debut, debut + timedelta(days=2))
+    tranche = _tranche(mesure, debut, debut + timedelta(days=2), 15.0)
     assert tranche.derniere == {"sensor.piscine": connue}
 
 
@@ -387,7 +387,20 @@ async def test_references_relatives_a_chaque_jour(hass, entree, sources) -> None
         jours = await _jours(hass, entree.runtime_data, [date(2026, 11, 25), date(2026, 11, 26)])
     assert lus.await_count == 1
     debut = lus.call_args.args[2]
-    assert debut == fenetre_jour(date(2026, 11, 25), PARIS)[0] - timedelta(days=60)
+    assert debut == datetime(2026, 9, 25, tzinfo=PARIS)
     repris = [h["prix_repris_du"] for h in jours[date(2026, 11, 26)]["heures"] if h.get("prix_source") == "repris"]
     assert repris and set(repris) == {"2026-11-25"}
     assert not any(h.get("prix_source") == "repris" for h in jours[date(2026, 11, 25)]["heures"])
+
+
+def test_tranche_ignore_un_saut_ecarte() -> None:
+    """Saut de 40 kWh le 8 (plafond 15), écarté du calcul : la dernière mesure
+    reste le 3, comme pour un jour lu seul (remarque Copilot PR #7)."""
+    from custom_components.energy_cost.websocket import _tranche
+
+    t3 = datetime(2026, 11, 3, 8, tzinfo=PARIS).timestamp()
+    t8 = datetime(2026, 11, 8, 8, tzinfo=PARIS).timestamp()
+    mesure = Mesure(series={"sensor.muet": {t3: 0.5, t8: 40.0}}, derniere={})
+    debut = datetime(2026, 11, 9, 6, tzinfo=PARIS)
+    tranche = _tranche(mesure, debut, debut + timedelta(days=2), 15.0)
+    assert tranche.derniere["sensor.muet"] == datetime.fromtimestamp(t3 + 3600, timezone.utc)

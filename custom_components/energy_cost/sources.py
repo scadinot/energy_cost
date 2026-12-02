@@ -131,12 +131,23 @@ async def lire_prix_journaliers(
     return prix
 
 
+def debut_historique(avant: datetime) -> datetime:
+    """Début du jour local tombant 60 jours avant `avant`.
+
+    Les agrégats journaliers commencent à minuit : le jour où tombe la borne est
+    gardé en entier, sans quoi son prix serait écarté pour quelques heures.
+    """
+    return datetime.combine(
+        (avant - timedelta(days=JOURS_REFERENCE)).date(), time.min, avant.tzinfo
+    )
+
+
 def _plus_recents(
     historique: list[PrixDuJour], avant: datetime, cle
 ) -> dict[str, tuple[float, date]]:
     """Le prix le plus récent par clé, parmi les 60 jours qui précèdent `avant`."""
     t1 = avant.timestamp()
-    t0 = (avant - timedelta(days=JOURS_REFERENCE)).timestamp()
+    t0 = debut_historique(avant).timestamp()
     choisis: dict[str, PrixDuJour] = {}
     for ligne in historique:
         if not t0 <= ligne.debut < t1:
@@ -159,9 +170,7 @@ async def lire_prix_compteurs(
 
     Un compteur sans statistique de coût, ou qui n'a pas servi, est absent.
     """
-    historique = await lire_prix_journaliers(
-        hass, compteurs, avant - timedelta(days=JOURS_REFERENCE), avant
-    )
+    historique = await lire_prix_journaliers(hass, compteurs, debut_historique(avant), avant)
     return _plus_recents(historique, avant, lambda ligne: ligne.stat_energie)
 
 
@@ -169,9 +178,7 @@ async def lire_references(
     hass: HomeAssistant, compteurs: list[Compteur], avant: datetime
 ) -> PrixReference:
     """Prix de chaque période au dernier jour des 60 précédents où elle a servi."""
-    historique = await lire_prix_journaliers(
-        hass, compteurs, avant - timedelta(days=JOURS_REFERENCE), avant
-    )
+    historique = await lire_prix_journaliers(hass, compteurs, debut_historique(avant), avant)
     return references_avant(historique, avant)
 
 
