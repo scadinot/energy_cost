@@ -85,9 +85,16 @@ C (sélection et édition sur place).
   groupes, qui référencent leurs membres par identifiant.)
 - Un appareil appartient au plus à un groupe : c'est désormais une règle du
   document, vérifiée à chaque écriture, et non plus une règle de formulaire.
-- `EnergyCostData.depuis_entree` lit ce document au lieu des sous-entrées. Les
-  règles de chargement actuelles restent : un membre disparu est ignoré, un
-  groupe sans compteur et sans membre est ignoré.
+- `EnergyCostData.depuis_entree` lit ce document au lieu des sous-entrées. Un
+  membre disparu est ignoré, comme aujourd'hui.
+- **Groupe vide** (sans compteur et sans membre) : il est permis dans le
+  document et **affiché** dans l'écran Configuration (colonne vide, où l'on peut
+  déposer des appareils), mais **ignoré par le calcul** (écrans Jour et Mois),
+  comme aujourd'hui. Il ne disparaît que si on le supprime. (Mon choix, après
+  relecture : sinon un groupe dont on sort le dernier membre, ou créé sans
+  compteur, disparaîtrait de l'écran tout en restant dans le document.
+  Conséquence : la règle actuelle `aucun_membre` du formulaire de groupe est
+  abandonnée.)
 
 ### Migration (`VERSION` 1 → 2)
 
@@ -96,13 +103,20 @@ C (sélection et édition sur place).
    options actuelles (`abonnement_annuel`, `plafond_kwh`) ; `masquees` vide ;
 2. garde une copie de l'ancienne forme dans `entry.data["avant_0_4"]`
    (sous-entrées : type, titre, données, identifiant ; options) ;
-3. écrit le document dans `entry.options`, passe l'entrée en version 2 ;
+3. écrit le document dans `entry.options`, la copie dans `entry.data`, et passe
+   l'entrée en version 2, en un seul `async_update_entry` ;
 4. retire les sous-entrées une par une (`async_remove_subentry`).
 
-Les membres orphelins d'un groupe (déjà ignorés au chargement) sont retirés au
-passage. Si une étape échoue, la migration renvoie `False` sans avoir retiré de
-sous-entrée (HA laisse alors l'entrée en erreur de migration ; rien n'est
-perdu).
+Les membres orphelins d'un groupe sont retirés au passage ; les groupes qui en
+deviennent vides sont gardés (voir « Groupe vide »).
+
+Corrigé après relecture : HA enregistre chaque `async_update_entry` et chaque
+`async_remove_subentry` séparément, et ne relance plus la migration une fois
+l'entrée en version 2. Si l'étape 4 s'interrompait, des sous-entrées resteraient.
+Donc **à chaque démarrage d'une entrée en version 2**, `async_setup_entry`
+retire les sous-entrées qui restent (nettoyage idempotent ; le document fait
+foi). Tant que l'étape 3 n'a pas eu lieu, rien n'est modifié et l'entrée reste
+en version 1.
 
 ### Retour arrière
 
@@ -131,26 +145,45 @@ La réponse actuelle (0.3.0) garde ses champs et gagne :
 - `a_suivre` : statistiques à somme de classe énergie (`unit_class` "energy",
   `has_sum`), qui ne sont utilisées par aucun compteur, appareil ou groupe, ne
   sont pas une statistique de coût d'un compteur, et ne sont pas masquées ;
-  chacune `{"statistic_id", "nom"}` où `nom` est le nom donné par
-  `list_statistic_ids` (à défaut l'identifiant), triées par nom ;
-- `masquees` : `[{"statistic_id", "nom"}]`.
+  chacune `{"statistic_id", "nom"}`, triées par nom ;
+- `masquees` : `[{"statistic_id", "nom"}]` ;
+- les groupes vides (voir « Groupe vide »), avec `membres: []`.
 
-Les éléments retirés au chargement (membres orphelins, groupes vides) n'y
-figurent toujours pas.
+**Nom d'une mesure** (corrigé après relecture : `list_statistic_ids` renvoie
+`name: None` pour toute statistique issue d'une entité) : `friendly_name` de
+l'état HA de l'entité (« Shelly_Plug_10 Énergie »), à défaut le `name` de la
+statistique, à défaut l'identifiant. C'est aussi le nom donné à l'appareil créé
+par « Suivre » ou par un dépôt.
+
+Les membres orphelins n'y figurent pas.
 
 ### Écriture
 
 Toutes réservées aux administrateurs (`@websocket_api.require_admin`). Chacune
-valide, écrit le document, et renvoie la réponse complète de
-`energy_cost/config`, que le panneau affiche telle quelle. Une erreur renvoie
-`{"code": "invalid", "champ": <clé>, "message": <texte français>}` et n'écrit
-rien.
+valide, écrit le document, reconstruit `runtime_data` (voir plus bas) et
+renvoie par `send_result` :
+
+```
+{"config": <réponse complète de energy_cost/config>, "id": <id créé ou modifié>}
+```
+
+ou, en cas de refus métier (rien n'est écrit), toujours par `send_result` :
+
+```
+{"erreur": {"champ": <clé du champ ou null>, "message": <texte français>}}
+```
+
+(Corrigé après relecture : `send_error` ne transmet que `code` et `message`,
+pas de champ libre ; le refus métier passe donc par le résultat. Une requête mal
+formée reste refusée par le schéma de HA, en `invalid_format`.) L'`id` renvoyé
+permet au panneau d'enchaîner, par exemple créer un groupe puis y déplacer un
+appareil.
 
 | Commande | Paramètres | Effet |
 |---|---|---|
 | `energy_cost/appareil/enregistrer` | `id?`, `nom`, `stat_energie`, `groupe` (id ou null) | crée (sans `id`) ou modifie ; `groupe` place l'appareil dans ce groupe et le retire de l'ancien |
 | `energy_cost/appareil/supprimer` | `id` | retire l'appareil et sa place dans un groupe |
-| `energy_cost/groupe/enregistrer` | `id?`, `nom`, `stat_energie?`, `nom_reste?` | crée ou modifie (les membres se gèrent par `deplacer`) |
+| `energy_cost/groupe/enregistrer` | `id?`, `nom`, `stat_energie?`, `nom_reste?`, `premier_membre?` (à la création seulement) | crée ou modifie ; `premier_membre` y place cet appareil (dépôt sur « Nouveau groupe ») ; les autres membres se gèrent par `deplacer` |
 | `energy_cost/groupe/supprimer` | `id` | supprime le groupe ; ses membres redeviennent des appareils seuls |
 | `energy_cost/deplacer` | `appareil`, `groupe` (id ou null) | change le groupe d'un appareil |
 | `energy_cost/compteur/enregistrer` | `id?`, `periode`, `stat_energie`, `stat_cout?` | crée ou modifie ; `stat_cout` vide → jumelle `<index>_cost` si c'est un coût en euros |
@@ -173,6 +206,8 @@ commandes. Rien ne change sur le fond :
 - une statistique d'énergie sert au plus une fois parmi les appareils et les
   groupes ; un compteur de la maison n'en réutilise pas un autre
   (`deja_configure`) ;
+- nouveau (relecture) : un appareil ou un groupe ne peut pas reprendre l'index
+  d'un compteur de la maison, ni sa statistique de coût ;
 - un appareil dans un seul groupe (garanti par construction : `deplacer`
   remplace l'appartenance) ;
 - plafond > 0 ; abonnement ≥ 0 ou vide ; nom non vide ;
@@ -187,9 +222,15 @@ s'écrasent pas.
 
 Aujourd'hui, toute mise à jour de l'entrée la recharge (`async_reload`), ce qui
 retire puis remet le panneau : inacceptable à chaque glisser-déposer. Désormais,
-l'écouteur de mise à jour **reconstruit `entry.runtime_data` sur place** à partir
-du document et vide le cache des jours, sans recharger l'entrée ni toucher au
-panneau.
+l'écouteur de rechargement est retiré ; chaque commande d'écriture, juste après
+`async_update_entry`, **remplace** `entry.runtime_data` par un nouvel
+`EnergyCostData` construit à partir du document (cache vide), puis compose sa
+réponse. Précisions de la relecture :
+- un nouvel objet, et non une modification de l'ancien : un calcul de jours en
+  cours garde l'ancien objet pendant ses `await` et rangerait sinon un résultat
+  de l'ancienne configuration dans le nouveau cache ;
+- la commande reconstruit elle-même, sans compter sur l'ordre d'exécution d'un
+  écouteur.
 
 ## Panneau : écran Configuration (maquette B)
 
@@ -215,8 +256,10 @@ Configuration                         7 compteurs · 2 groupes · 21 appareils �
   nom), puis la zone « Nouveau groupe ». Elles passent à la ligne quand il y a
   plus de groupes que de place.
 - **Glisser-déposer** : un appareil glissé vers une colonne appelle
-  `deplacer`. Déposé sur « Nouveau groupe » : création d'un groupe « Nouveau
-  groupe » contenant l'appareil, puis ouverture de sa fiche pour le nommer.
+  `deplacer`. Déposé sur « Nouveau groupe » : `groupe/enregistrer` avec
+  `nom` « Nouveau groupe » et `premier_membre`, puis ouverture de sa fiche pour
+  le nommer. Une mesure de « Nouvelles mesures » déposée dans un groupe :
+  `appareil/enregistrer` avec ce `groupe`.
   Pendant l'appel, la carte reste à sa nouvelle place, grisée ; en cas d'erreur
   elle revient et le message s'affiche.
 - **Fiche d'un appareil** (clic ou Entrée sur la carte) : nom, mesure
@@ -248,8 +291,11 @@ avertissement sur la sauvegarde avant mise à jour) et CHANGELOG.
 
 Tests attendus :
 - migration : les 3 types de sous-entrées et les options deviennent le
-  document, identifiants conservés, orphelins retirés, copie `avant_0_4`,
-  sous-entrées retirées, entrée en version 2 ;
+  document, identifiants conservés, orphelins retirés, groupes devenus vides
+  gardés, copie `avant_0_4`, sous-entrées retirées, entrée en version 2 ;
+  sous-entrées restantes retirées au démarrage d'une entrée en version 2 ;
+- groupe vide : affiché par `config`, ignoré par le calcul ;
+- nom d'une mesure : `friendly_name`, puis nom de statistique, puis identifiant ;
 - module de contrôles : chaque règle ci-dessus, en cas accepté et refusé ;
 - commandes d'écriture : réussite, refus (rien d'écrit), non-administrateur
   refusé, `deplacer` qui retire de l'ancien groupe, `groupe/supprimer` qui libère
