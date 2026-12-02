@@ -70,6 +70,12 @@ def _est_energie(ligne: dict | None) -> bool:
     return bool(ligne and ligne.get("has_sum") and ligne.get("unit_class") == "energy")
 
 
+def _est_cout(ligne: dict | None) -> bool:
+    """Total monétaire en euros (les `<index>_cost` du tableau Énergie sont en EUR)."""
+    unite = (ligne or {}).get("statistics_unit_of_measurement")
+    return bool(ligne and ligne.get("has_sum") and unite in ("EUR", "€"))
+
+
 def _deviner_periode(statistic_id: str) -> str | None:
     """Période d'après le nom des index de la téléinfo (`…creuses_jours_bleus`)."""
     nom = statistic_id.lower()
@@ -155,7 +161,7 @@ class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
             (
                 sid
                 for sid, ligne in stats.items()
-                if _est_energie(ligne) and f"{sid}{SUFFIXE_COUT}" in stats
+                if _est_energie(ligne) and _est_cout(stats.get(f"{sid}{SUFFIXE_COUT}"))
             ),
             key=lambda sid: (_deviner_periode(sid) is None, sid),
         )
@@ -240,10 +246,15 @@ class CompteurSubentryFlow(ConfigSubentryFlow):
                 erreurs[CONF_STAT_ENERGIE] = "deja_configure"
             elif not _est_energie(stats.get(energie)):
                 erreurs[CONF_STAT_ENERGIE] = "pas_energie"
+            elif cout is not None and not _est_cout(stats.get(cout)):
+                # Un index d'énergie pris pour un coût ferait lire des kWh comme
+                # des euros (1 €/kWh) : seul un total en euros est accepté.
+                erreurs[CONF_STAT_COUT] = "pas_cout"
             else:
                 # Coût laissé vide : on prend la jumelle `<index>_cost` si elle existe.
-                if cout is None and f"{energie}{SUFFIXE_COUT}" in stats:
-                    cout = f"{energie}{SUFFIXE_COUT}"
+                jumelle = f"{energie}{SUFFIXE_COUT}"
+                if cout is None and _est_cout(stats.get(jumelle)):
+                    cout = jumelle
                 data = {
                     CONF_STAT_ENERGIE: energie,
                     CONF_STAT_COUT: cout,

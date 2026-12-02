@@ -46,7 +46,8 @@
       },
       "error": {
         "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme).",
-        "deja_configure": "Cet index est déjà un compteur de la maison."
+        "deja_configure": "Cet index est déjà un compteur de la maison.",
+        "pas_cout": "Cette statistique n'est pas un total de coût en euros (EUR avec somme)."
       },
       "abort": {
         "reconfigure_successful": "Le compteur a été modifié."
