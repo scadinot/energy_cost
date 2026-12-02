@@ -6,6 +6,7 @@ modifié est contrôlé : une statistique disparue ailleurs ne bloque rien.
 """
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 
 from homeassistant.components.recorder import get_instance
@@ -227,9 +228,12 @@ def regler(
     doc: dict, *, abonnement_annuel: float | None, plafond_kwh: float
 ) -> tuple[dict, str]:
     doc = deepcopy(doc)
-    if plafond_kwh is None or plafond_kwh <= 0:
+    # `nan <= 0` est faux : un nombre non fini est refusé avant toute comparaison.
+    if plafond_kwh is None or not math.isfinite(plafond_kwh) or plafond_kwh <= 0:
         raise Refus(CONF_PLAFOND, MSG_PLAFOND)
-    if abonnement_annuel is not None and abonnement_annuel < 0:
+    if abonnement_annuel is not None and (
+        not math.isfinite(abonnement_annuel) or abonnement_annuel < 0
+    ):
         raise Refus(CONF_ABONNEMENT, MSG_ABONNEMENT)
     doc[CONF_PLAFOND] = float(plafond_kwh)
     if abonnement_annuel is None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from custom_components.energy_cost.calcul import Compteur, Groupe
+from custom_components.energy_cost.const import PLAFOND_DEFAUT
 from custom_components.energy_cost.document import depuis_sous_entrees, document_vide, lire
 
 ROUGE_HP = "sensor.linky_rouge_hp"
@@ -86,3 +87,11 @@ def test_lire_plafond_et_abonnement():
     lu = lire({**document_vide(), "plafond_kwh": 20, "abonnement_annuel": 245.0})
     assert lu.plafond == 20.0 and lu.abonnement_annuel == 245.0
     assert lire(document_vide()).abonnement_annuel is None
+
+
+def test_lire_plafond_et_abonnement_nuls():
+    """Plafond nul ou absent : valeur par défaut, sans lever ; abonnement nul : None."""
+    lu = lire({**document_vide(), "plafond_kwh": None, "abonnement_annuel": None})
+    assert (lu.plafond, lu.abonnement_annuel) == (PLAFOND_DEFAUT, None)
+    sans = {k: v for k, v in document_vide().items() if k != "plafond_kwh"}
+    assert lire(sans).plafond == PLAFOND_DEFAUT

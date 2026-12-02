@@ -314,6 +314,14 @@ def test_regler_abonnement_negatif_refuse():
     assert (refus.champ, refus.message) == ("abonnement_annuel", "L'abonnement ne peut pas être négatif.")
 
 
+@pytest.mark.parametrize("valeur", [float("nan"), float("inf"), float("-inf")])
+def test_regler_valeurs_non_finies_refusees(valeur):
+    refus = _refus(regler, DOC, abonnement_annuel=None, plafond_kwh=valeur)
+    assert (refus.champ, refus.message) == ("plafond_kwh", "Le plafond doit être supérieur à 0.")
+    refus = _refus(regler, DOC, abonnement_annuel=valeur, plafond_kwh=15)
+    assert (refus.champ, refus.message) == ("abonnement_annuel", "L'abonnement ne peut pas être négatif.")
+
+
 def test_regler_abonnement_vide_retire_la_cle():
     avec, ident = regler(DOC, abonnement_annuel=120.5, plafond_kwh=20)
     assert (avec["abonnement_annuel"], avec["plafond_kwh"], ident) == (120.5, 20.0, "")

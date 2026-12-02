@@ -123,11 +123,13 @@ def lire(document: Mapping) -> Lecture:
             g[CONF_ID], g[CONF_NOM], stat, membres, g.get(CONF_NOM_RESTE) or NOM_RESTE_DEFAUT
         )
         (groupes if stat is not None or membres else groupes_vides).append(groupe)
+    # Plafond absent ou nul : valeur par défaut (jamais `float(None)`).
+    plafond = document.get(CONF_PLAFOND)
     return Lecture(
         compteurs=compteurs,
         appareils=appareils,
         groupes=groupes,
         groupes_vides=groupes_vides,
-        plafond=float(document.get(CONF_PLAFOND, PLAFOND_DEFAUT)),
+        plafond=PLAFOND_DEFAUT if plafond is None else float(plafond),
         abonnement_annuel=document.get(CONF_ABONNEMENT),
     )
