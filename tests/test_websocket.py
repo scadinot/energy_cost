@@ -5,14 +5,16 @@ from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.energy_cost.calcul import Mesure
 from custom_components.energy_cost.const import (
     CONF_ABONNEMENT,
+    CONF_ID,
+    CONF_MEMBRES,
     CONF_NOM,
+    CONF_NOM_RESTE,
     CONF_PERIODE,
     CONF_STAT_COUT,
     CONF_STAT_ENERGIE,
@@ -21,6 +23,7 @@ from custom_components.energy_cost.const import (
 )
 
 from custom_components.energy_cost import EnergyCostData
+from custom_components.energy_cost.document import document_vide
 from custom_components.energy_cost.websocket import (
     CACHE_MAX,
     _jours,
@@ -34,25 +37,32 @@ from .donnees import APPAREILS_KWH, KWH, PARIS, PERIODE_DE, ROUGE_HP, RYZEN, mes
 W = "custom_components.energy_cost.websocket"
 
 
-def _sous_entrees() -> list[ConfigSubentryData]:
-    compteurs = [
-        ConfigSubentryData(
-            data={CONF_STAT_ENERGIE: stat, CONF_STAT_COUT: f"{stat}_cost", CONF_PERIODE: periode},
-            subentry_type="compteur",
-            title=periode,
-            unique_id=None,
-        )
+def _compteurs(cout: bool = True) -> list[dict]:
+    return [
+        {
+            CONF_ID: f"c_{periode}",
+            CONF_PERIODE: periode,
+            CONF_STAT_ENERGIE: stat,
+            CONF_STAT_COUT: f"{stat}_cost" if cout else None,
+        }
         for stat, periode in PERIODE_DE.items()
     ]
-    appareils = [
-        ConfigSubentryData(
-            data={CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN},
-            subentry_type="appareil",
-            title="Ryzen",
-            unique_id=None,
-        )
-    ]
-    return compteurs + appareils
+
+
+RYZEN_APPAREIL = {CONF_ID: "ryzen", CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN}
+
+
+def _document(**plus) -> dict:
+    """Document version 2 : compteurs de `PERIODE_DE` et l'appareil « Ryzen »."""
+    return {**document_vide(), "compteurs": _compteurs(), "appareils": [RYZEN_APPAREIL], **plus}
+
+
+async def _installer(hass: HomeAssistant, document: dict) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=DOMAIN, version=2, options=document)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
 
 
 @pytest.fixture(autouse=True)
@@ -87,17 +97,7 @@ def sources():
 async def entree(hass: HomeAssistant, freezer, sources) -> MockConfigEntry:
     await hass.config.async_set_time_zone("Europe/Paris")
     freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        options={CONF_ABONNEMENT: 365.0},
-        unique_id=DOMAIN,
-        subentries_data=_sous_entrees(),
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    return entry
+    return await _installer(hass, _document(**{CONF_ABONNEMENT: 365.0}))
 
 
 async def _appel(hass_ws_client, hass, message: dict) -> dict:
@@ -120,35 +120,54 @@ async def test_day_26_11(hass, entree, hass_ws_client) -> None:
 async def test_day_avec_groupe(hass, freezer, sources) -> None:
     await hass.config.async_set_time_zone("Europe/Paris")
     freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
-    groupe = [
-        ConfigSubentryData(
-            data={CONF_NOM: "Odyssey", CONF_STAT_ENERGIE: "sensor.shelly_plug_8_energy"},
-            subentry_id="odyssey",
-            subentry_type="appareil",
-            title="Odyssey",
-            unique_id=None,
+    entry = await _installer(
+        hass,
+        _document(
+            appareils=[
+                {CONF_ID: "odyssey", CONF_NOM: "Odyssey", CONF_STAT_ENERGIE: "sensor.shelly_plug_8_energy"}
+            ],
+            groupes=[
+                {
+                    CONF_ID: "info",
+                    CONF_NOM: "Informatique",
+                    CONF_STAT_ENERGIE: RYZEN,
+                    CONF_MEMBRES: ["odyssey"],
+                    CONF_NOM_RESTE: "Autres",
+                }
+            ],
         ),
-        ConfigSubentryData(
-            data={CONF_NOM: "Informatique", CONF_STAT_ENERGIE: RYZEN, "membres": ["odyssey"]},
-            subentry_id="info",
-            subentry_type="groupe",
-            title="Informatique",
-            unique_id=None,
-        ),
-    ]
-    compteurs = [s for s in _sous_entrees() if s["subentry_type"] == "compteur"]
-    entry = MockConfigEntry(
-        domain=DOMAIN, data={}, unique_id=DOMAIN, subentries_data=compteurs + groupe
     )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
 
     r = await async_jour(hass, entry.runtime_data, date(2026, 11, 26))
     info = next(a for a in r["appareils"] if a["id"] == "info")
     assert info["type"] == "groupe"
     assert info["kwh"] == pytest.approx(sum(APPAREILS_KWH[RYZEN]))
     assert sources.call_args.args[5] == entry.runtime_data.groupes
+
+
+@pytest.fixture
+async def a_paris(hass: HomeAssistant, freezer) -> None:
+    """Heure de Paris, le 28/11 à 12 h 30 (avant la création du jeton WebSocket)."""
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
+
+
+async def test_jour_avec_groupe_vide(hass, a_paris, sources, hass_ws_client) -> None:
+    """Un groupe sans compteur ni membre est gardé dans le document, ignoré par le calcul."""
+    vide = {
+        CONF_ID: "vide",
+        CONF_NOM: "Vide",
+        CONF_STAT_ENERGIE: None,
+        CONF_MEMBRES: [],
+        CONF_NOM_RESTE: "Autres",
+    }
+    entry = await _installer(hass, _document(groupes=[vide]))
+    assert [g.id for g in entry.runtime_data.groupes_vides] == ["vide"]
+
+    rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    assert rep["success"], rep
+    assert [a["id"] for a in rep["result"]["appareils"]] == ["ryzen"]
+    assert sources.call_args.args[5] == []
 
 
 async def test_month(hass, entree, hass_ws_client) -> None:
@@ -195,17 +214,18 @@ async def test_aujourdhui_jamais_en_cache(hass, entree, hass_ws_client, sources)
 
 
 async def test_cache_vide_apres_changement(hass, entree, hass_ws_client, sources) -> None:
+    from custom_components.energy_cost import remplacer_donnees
+
     await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
-    hass.config_entries.async_add_subentry(
-        entree,
-        ConfigSubentry(
-            data={CONF_NOM: "QNAP", CONF_STAT_ENERGIE: next(iter(APPAREILS_KWH.keys() - {RYZEN}))},
-            subentry_type="appareil",
-            title="QNAP",
-            unique_id=None,
-        ),
+    qnap = {CONF_ID: "qnap", CONF_NOM: "QNAP", CONF_STAT_ENERGIE: next(iter(APPAREILS_KWH.keys() - {RYZEN}))}
+    hass.config_entries.async_update_entry(
+        entree, options={**entree.options, "appareils": [RYZEN_APPAREIL, qnap]}
     )
     await hass.async_block_till_done()
+    # Aucun rechargement : tant que les données ne sont pas remplacées, le cache sert.
+    await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
+    assert sources.await_count == 1
+    remplacer_donnees(entree)
     rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/day", "date": "2026-11-26"})
     assert rep["success"]
     assert sources.await_count == 2
@@ -304,22 +324,7 @@ async def test_references_lues_une_fois(hass, entree, hass_ws_client, sources) -
 async def test_pas_de_references_pour_un_compteur_sans_cout(hass, freezer, sources) -> None:
     await hass.config.async_set_time_zone("Europe/Paris")
     freezer.move_to(datetime(2026, 11, 28, 12, 30, tzinfo=PARIS))
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={},
-        unique_id=DOMAIN,
-        subentries_data=[
-            ConfigSubentryData(
-                data={CONF_STAT_ENERGIE: stat, CONF_PERIODE: periode},
-                subentry_type="compteur",
-                title=periode,
-                unique_id=None,
-            )
-            for stat, periode in PERIODE_DE.items()
-        ],
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    entry = await _installer(hass, {**document_vide(), "compteurs": _compteurs(cout=False)})
     with patch(f"{W}.lire_prix_journaliers", AsyncMock(return_value=[])) as refs:
         r = await async_jour(hass, entry.runtime_data, date(2026, 11, 26))
     assert r["maison"]["eur"] is None

@@ -92,7 +92,7 @@ def _suggere(cle: str, valeur: Any, obligatoire: bool = True) -> vol.Marker:
 class EnergyCostConfigFlow(ConfigFlow, domain=DOMAIN):
     """Assistant : propose les index qui ont un coût, puis leur période."""
 
-    VERSION = 1
+    VERSION = 2
 
     def __init__(self) -> None:
         self._choisis: list[str] = []

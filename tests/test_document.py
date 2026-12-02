@@ -37,6 +37,18 @@ def test_depuis_sous_entrees():
     }
 
 
+def test_depuis_sous_entrees_cout_vide_devient_none():
+    doc, copie = depuis_sous_entrees(
+        [
+            ("compteur", "c1", "Base", {"stat_energie": "s.base", "stat_cout": "", "periode": "base"}),
+            ("compteur", "c2", "Bleu HC", {"stat_energie": "s.bleu_hc", "periode": "bleu_hc"}),
+        ],
+        {},
+    )
+    assert [c["stat_cout"] for c in doc["compteurs"]] == [None, None]
+    assert copie["sous_entrees"][0]["donnees"]["stat_cout"] == ""
+
+
 def test_document_vide():
     doc = document_vide()
     assert doc["plafond_kwh"] == 15.0 and "abonnement_annuel" not in doc

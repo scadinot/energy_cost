@@ -59,7 +59,7 @@ def depuis_sous_entrees(
                     CONF_ID: ident,
                     CONF_PERIODE: d[CONF_PERIODE],
                     CONF_STAT_ENERGIE: d[CONF_STAT_ENERGIE],
-                    CONF_STAT_COUT: d.get(CONF_STAT_COUT),
+                    CONF_STAT_COUT: d.get(CONF_STAT_COUT) or None,
                 }
             )
         elif type_ == SOUS_ENTREE_APPAREIL:
