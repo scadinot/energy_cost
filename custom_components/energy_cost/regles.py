@@ -35,6 +35,7 @@ from .const import (
 SUFFIXE_COUT = "_cost"
 
 MSG_NOM = "Le nom est obligatoire."
+MSG_MESURE = "Choisissez une mesure."
 MSG_PAS_ENERGIE = "Cette statistique n'est pas une énergie en kWh avec somme."
 MSG_COMPTEUR = "Cette statistique est un compteur de la maison."
 MSG_PAS_COUT = "Cette statistique n'est pas un total de coût en euros (EUR avec somme)."
@@ -77,6 +78,12 @@ def _nom(nom: str | None) -> str:
     return nom
 
 
+def _mesure(stat: str | None) -> None:
+    """Mesure d'énergie obligatoire (appareil, index d'un compteur)."""
+    if not stat:
+        raise Refus(CONF_STAT_ENERGIE, MSG_MESURE)
+
+
 def _trouver(liste: list[dict], ident: str | None) -> dict:
     for element in liste:
         if element[CONF_ID] == ident:
@@ -113,7 +120,10 @@ def enregistrer_appareil(
         appareil = _trouver(doc[DOC_APPAREILS], id)
     if groupe is not None:
         cible = _trouver(doc[DOC_GROUPES], groupe)
-    _controler_stat_energie(doc, stats, stat_energie, id)
+    _mesure(stat_energie)
+    # En édition, une statistique inchangée n'est pas recontrôlée (elle a pu disparaître).
+    if id is None or stat_energie != appareil.get(CONF_STAT_ENERGIE):
+        _controler_stat_energie(doc, stats, stat_energie, id)
     if id is None:
         id = ulid_now()
         appareil = {CONF_ID: id}
@@ -151,7 +161,7 @@ def enregistrer_groupe(
         groupe = _trouver(doc[DOC_GROUPES], id)
     if premier_membre is not None:
         _trouver(doc[DOC_APPAREILS], premier_membre)
-    if stat_energie is not None:
+    if stat_energie is not None and (id is None or stat_energie != groupe.get(CONF_STAT_ENERGIE)):
         _controler_stat_energie(doc, stats, stat_energie, id)
     if id is None:
         id = ulid_now()
@@ -187,22 +197,30 @@ def enregistrer_compteur(
     doc: dict, stats: dict, *, id: str | None, periode: str, stat_energie: str, stat_cout: str | None
 ) -> tuple[dict, str]:
     doc = deepcopy(doc)
+    ancien: dict = {}
     if id is not None:
         compteur = _trouver(doc[DOC_COMPTEURS], id)
-    # Un index déclaré deux fois serait compté deux fois dans la maison.
-    for c in doc[DOC_COMPTEURS]:
-        if c[CONF_ID] != id and c[CONF_STAT_ENERGIE] == stat_energie:
-            libelle = LIBELLES.get(c[CONF_PERIODE], c[CONF_PERIODE])
-            raise Refus(
-                CONF_STAT_ENERGIE,
-                f"Cette statistique est déjà utilisée par « le compteur {libelle} ».",
-            )
-    if not est_energie(stats.get(stat_energie)):
-        raise Refus(CONF_STAT_ENERGIE, MSG_PAS_ENERGIE)
+        ancien = dict(compteur)
+    _mesure(stat_energie)
+    # En édition, une statistique inchangée n'est pas recontrôlée (elle a pu disparaître).
+    if stat_energie != ancien.get(CONF_STAT_ENERGIE):
+        # Un index déclaré deux fois serait compté deux fois dans la maison.
+        for c in doc[DOC_COMPTEURS]:
+            if c[CONF_ID] != id and c[CONF_STAT_ENERGIE] == stat_energie:
+                libelle = LIBELLES.get(c[CONF_PERIODE], c[CONF_PERIODE])
+                raise Refus(
+                    CONF_STAT_ENERGIE,
+                    f"Cette statistique est déjà utilisée par « le compteur {libelle} ».",
+                )
+        if not est_energie(stats.get(stat_energie)):
+            raise Refus(CONF_STAT_ENERGIE, MSG_PAS_ENERGIE)
     cout = stat_cout or None
     if cout is not None:
         # Un index d'énergie pris pour un coût ferait lire des kWh comme des euros.
-        if cout == stat_energie or not est_cout(stats.get(cout)):
+        # Un coût inchangé n'est pas recontrôlé.
+        if cout != ancien.get(CONF_STAT_COUT) and (
+            cout == stat_energie or not est_cout(stats.get(cout))
+        ):
             raise Refus(CONF_STAT_COUT, MSG_PAS_COUT)
     else:
         jumelle = f"{stat_energie}{SUFFIXE_COUT}"

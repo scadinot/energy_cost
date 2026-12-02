@@ -229,6 +229,68 @@ def test_autre_element_avec_stat_disparue():
     assert len(nouveau["appareils"]) == 5
 
 
+def _sans(*disparues):
+    """Statistiques du recorder privées de `disparues`."""
+    return {sid: s for sid, s in STATS.items() if sid not in disparues}
+
+
+@pytest.mark.parametrize(
+    ("chemin", "disparue"),
+    [
+        ("appareil", "sensor.pc_ryzen_energy"),
+        ("groupe", RYZEN),
+        ("index", ROUGE_HP),
+        ("cout", f"{ROUGE_HP}_cost"),
+    ],
+)
+def test_statistique_inchangee_disparue_ne_bloque_pas(chemin, disparue):
+    """Édition : la statistique déjà enregistrée n'est pas recontrôlée."""
+    stats = _sans(disparue)
+    if chemin == "appareil":
+        doc, _ = enregistrer_appareil(
+            DOC, stats, id="a-ryzen", nom="PC", stat_energie="sensor.pc_ryzen_energy", groupe=None
+        )
+        assert _appareil(doc, "a-ryzen")["nom"] == "PC"
+    elif chemin == "groupe":
+        doc, _ = enregistrer_groupe(
+            DOC, stats, id="g-info", nom="Bureau", stat_energie=RYZEN, nom_reste=None, premier_membre=None
+        )
+        assert _groupe(doc, "g-info")["nom"] == "Bureau"
+    else:
+        doc, _ = enregistrer_compteur(
+            DOC, stats, id="c-rhp", periode="rouge_hc", stat_energie=ROUGE_HP, stat_cout=f"{ROUGE_HP}_cost"
+        )
+        assert doc["compteurs"] == [
+            {"id": "c-rhp", "periode": "rouge_hc", "stat_energie": ROUGE_HP, "stat_cout": f"{ROUGE_HP}_cost"}
+        ]
+
+
+def test_statistique_disparue_controlee_a_la_creation_et_au_changement():
+    stats = _sans(LAVE)
+    for ident in (None, "a-ryzen"):
+        refus = _refus(enregistrer_appareil, DOC, stats, id=ident, nom="A", stat_energie=LAVE, groupe=None)
+        assert (refus.champ, refus.message) == (
+            "stat_energie",
+            "Cette statistique n'est pas une énergie en kWh avec somme.",
+        )
+    refus = _refus(
+        enregistrer_compteur, DOC, STATS, id="c-rhp",
+        periode="rouge_hp", stat_energie=ROUGE_HP, stat_cout="sensor.cout_disparu",
+    )
+    assert refus.champ == "stat_cout"
+
+
+def test_mesure_vide_refusee():
+    """Nouveau compteur ou appareil sans mesure choisie."""
+    attendu = ("stat_energie", "Choisissez une mesure.")
+    refus = _refus(
+        enregistrer_compteur, DOC, STATS, id=None, periode="base", stat_energie="", stat_cout=None
+    )
+    assert (refus.champ, refus.message) == attendu
+    refus = _refus(enregistrer_appareil, DOC, STATS, id=None, nom="A", stat_energie="", groupe=None)
+    assert (refus.champ, refus.message) == attendu
+
+
 @pytest.mark.parametrize("nom", ["", "   "])
 def test_nom_vide_ou_espaces(nom):
     refus = _refus(enregistrer_appareil, DOC, STATS, id=None, nom=nom, stat_energie=LAVE, groupe=None)
