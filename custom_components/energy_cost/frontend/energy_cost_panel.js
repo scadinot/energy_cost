@@ -25,6 +25,18 @@ const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#2e7d32
 const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
 // Groupe vide (ni compteur ni membre) : absent des écrans Jour et Mois, donc sans couleur de la palette.
 const NEUTRE = '#b0bec5';
+const NOUVEAU_GROUPE = 'Nouveau groupe';
+const NOM_RESTE = 'Autres';
+// Actions qui ouvrent une fiche : type de fiche (l'identifiant vient de data-valeur).
+const FICHES = {
+  'fiche-appareil': 'appareil', 'fiche-groupe': 'groupe', 'nouveau-groupe': 'groupe',
+  'fiche-compteur': 'compteur', 'nouveau-compteur': 'compteur', 'fiche-reglages': 'reglages',
+};
+const SUPPRESSIONS = {
+  appareil: 'energy_cost/appareil/supprimer',
+  groupe: 'energy_cost/groupe/supprimer',
+  compteur: 'energy_cost/compteur/supprimer',
+};
 
 /* ------------------------------------------------------------- formats */
 
@@ -223,6 +235,33 @@ const STYLE = `
   .tete-maison:focus-visible, .carte-app:focus-visible, .tete-colonne:focus-visible, button.conf-ligne:focus-visible,
   .ajout:focus-visible, .lien:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .carte-app.en-cours { opacity: 0.5; }
+  .colonne.survol { outline: 2px dashed var(--primary-color); outline-offset: -2px; }
+  .voile { position: fixed; inset: 0; z-index: 10; background: rgba(0,0,0,0.45); }
+  .fiche { position: fixed; z-index: 11; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto;
+    display: flex; flex-direction: column; gap: 16px; box-shadow: 0 12px 40px rgba(0,0,0,0.35); }
+  .fiche h2 { font-size: 20px; overflow-wrap: anywhere; }
+  .fiche p { margin: 0; }
+  .champ { display: flex; flex-direction: column; gap: 6px; }
+  .champ label { font-weight: 500; }
+  .champ select, .saisie { width: 100%; }
+  .saisie { min-height: 44px; padding: 0 10px; border: 1px solid var(--divider-color); border-radius: 8px;
+    background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
+  .champ [aria-invalid="true"] { border-color: var(--error-color); }
+  .champ .erreur { font-size: 13px; }
+  .confirmation { padding: 12px; border-radius: 8px; background: rgba(127,127,127,0.12); line-height: 1.5; }
+  .actions-fiche { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+  .actions-fiche .a-gauche { margin-right: auto; }
+  .bouton { min-height: 40px; padding: 0 16px; border: 1px solid var(--divider-color); border-radius: 20px;
+    background: var(--card-background-color); color: var(--primary-text-color); font: inherit; font-weight: 500;
+    cursor: pointer; }
+  .bouton.principal { background: var(--primary-color); border-color: var(--primary-color);
+    color: var(--text-primary-color, #fff); }
+  .bouton.danger { color: var(--error-color); }
+  .bouton.danger.plein { background: var(--error-color); border-color: var(--error-color); color: #fff; }
+  .bouton:focus-visible, .saisie:focus-visible, .champ select:focus-visible {
+    outline: 2px solid var(--primary-color); outline-offset: 2px; }
   :host([narrow]) .conf-ligne { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   :host([narrow]) .conf-ligne .prix:empty, :host([narrow]) .conf-ligne .etat:empty { display: none; }
   :host([narrow]) .colonnes-config { grid-template-columns: minmax(0, 1fr); }
@@ -264,11 +303,22 @@ class EnergyCostPanel extends HTMLElement {
     this._maisonOuverte = false; // Configuration : liste des compteurs dépliée
     this._toutASuivre = false; // Configuration : toutes les nouvelles mesures, pas seulement quatre
     this._voirMasquees = false; // Configuration : mesures masquées affichées
+    this._fiche = null; // Configuration : fiche ouverte {type, id, valeurs, erreur, confirmer}
+    this._retourFiche = null; // bouton qui a ouvert la fiche, qui reprend le focus à la fermeture
+    this._erreurEcriture = null; // Configuration : écriture refusée ou échouée
+    this._occupe = false; // une écriture à la fois
+    this._zone = null; // colonne survolée pendant un glisser
     this._erreur = null;
     this._chargement = false;
     this._jeton = 0;
     this.shadowRoot.addEventListener('click', (ev) => this._surClic(ev));
     this.shadowRoot.addEventListener('change', (ev) => this._surChangement(ev));
+    this.shadowRoot.addEventListener('keydown', (ev) => this._surTouche(ev));
+    this.shadowRoot.addEventListener('dragstart', (ev) => this._surGlisser(ev));
+    this.shadowRoot.addEventListener('dragover', (ev) => this._surSurvol(ev));
+    this.shadowRoot.addEventListener('dragleave', (ev) => this._surSortie(ev));
+    this.shadowRoot.addEventListener('dragend', () => this._marquerZone(null));
+    this.shadowRoot.addEventListener('drop', (ev) => this._surDepot(ev));
   }
 
   set hass(hass) {
@@ -361,6 +411,8 @@ class EnergyCostPanel extends HTMLElement {
     if (action === 'vue') {
       if (valeur === this._vue) return;
       this._vue = valeur;
+      this._fiche = null;
+      this._erreurEcriture = null;
       if (valeur === 'mois') {
         const d = parse(this._date || this._aujourdhui());
         this._mois = [d.getUTCFullYear(), d.getUTCMonth() + 1];
@@ -404,6 +456,24 @@ class EnergyCostPanel extends HTMLElement {
     } else if (action === 'voir-masquees') {
       this._voirMasquees = !this._voirMasquees;
       this._rendre();
+    } else if (FICHES[action]) {
+      this._ouvrirFiche(FICHES[action], valeur === undefined ? null : valeur, { action, valeur });
+    } else if (action === 'fiche-enregistrer') {
+      this._enregistrerFiche();
+    } else if (action === 'fiche-supprimer' || action === 'fiche-annuler') {
+      // Premier clic sur « Supprimer » : demande de confirmation dans la fiche.
+      if (!this._fiche) return;
+      this._fiche.confirmer = action === 'fiche-supprimer';
+      this._rendre();
+      this._focaliser(`[role="dialog"] [data-action="${this._fiche.confirmer ? 'fiche-confirmer' : 'fiche-supprimer'}"]`);
+    } else if (action === 'fiche-confirmer') {
+      this._supprimerFiche();
+    } else if (action === 'fiche-fermer') {
+      this._fermerFiche();
+    } else if (action === 'suivre') {
+      this._deposer(`mesure:${valeur}`, 'seuls');
+    } else if (action === 'masquer' || action === 'reafficher') {
+      this._masquer(valeur, action === 'masquer');
     }
   }
 
@@ -412,6 +482,16 @@ class EnergyCostPanel extends HTMLElement {
     if (t && t.dataset && t.dataset.action === 'filtre') {
       this._filtre = t.value;
       this._rendre();
+    } else if (t && t.dataset && t.dataset.action === 'champ' && this._fiche) {
+      // Sans redessin, pour garder le focus ; la valeur sert au message et au prochain dessin.
+      this._fiche.valeurs[t.dataset.valeur] = t.value;
+    }
+  }
+
+  _surTouche(ev) {
+    if (ev.key === 'Escape' && this._fiche) {
+      if (ev.preventDefault) ev.preventDefault();
+      this._fermerFiche();
     }
   }
 
@@ -429,18 +509,22 @@ class EnergyCostPanel extends HTMLElement {
       this._normaliserFiltre();
       contenu = this._donneesMois ? this._rendreMois(this._donneesMois) : '<p class="muet">Chargement…</p>';
     }
+    // Fiche ouverte : boîte de dialogue modale, le reste de l'écran inerte.
+    const fiche = this._vue === 'config' && this._config && this._fiche && !this._erreur
+      ? this._rendreFiche(this._config) : '';
+    const inerte = fiche ? ' inert' : '';
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
-      <div class="barre"><ha-menu-button></ha-menu-button><span>Energy Cost</span></div>
-      <nav aria-label="Vues">
+      <div class="barre"${inerte}><ha-menu-button></ha-menu-button><span>Energy Cost</span></div>
+      <nav aria-label="Vues"${inerte}>
         <button type="button" data-action="vue" data-valeur="jour" ${this._vue === 'jour' ? 'aria-current="page"' : ''}>Jour</button>
         <button type="button" data-action="vue" data-valeur="mois" ${this._vue === 'mois' ? 'aria-current="page"' : ''}>Mois</button>
         <button type="button" data-action="vue" data-valeur="config" ${this._vue === 'config' ? 'aria-current="page"' : ''}>Configuration</button>
       </nav>
-      <main aria-busy="${this._chargement}">
+      <main aria-busy="${this._chargement}"${inerte}>
         ${this._rendreOutils()}
         ${contenu}
-      </main>`;
+      </main>${fiche}`;
     const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
     if (menu) { menu.hass = this._hass; menu.narrow = this._narrow; }
   }
@@ -515,7 +599,9 @@ class EnergyCostPanel extends HTMLElement {
     const carte = (a, couleur, claire) => {
       const contenu = (glisser ? '<span class="poignee" aria-hidden="true">⋮⋮</span>' : '')
         + `<span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>`
-        + `<span class="nom-app">${esc(a.nom)}</span>${etatCarte(a.derniere)}`;
+        + `<span class="nom-app">${esc(a.nom)}</span>${a.enCours ? '' : etatCarte(a.derniere)}`;
+      // Carte déposée, en attente de la réponse : grisée, ni fiche ni glisser.
+      if (a.enCours) return `<div class="carte-app en-cours" aria-busy="true">${contenu}</div>`;
       if (!admin) return `<div class="carte-app">${contenu}</div>`;
       return `<button type="button" class="carte-app" data-action="fiche-appareil" data-valeur="${esc(a.id)}" `
         + `data-glisser="appareil:${esc(a.id)}"${glisser ? ' draggable="true"' : ''}>${contenu}</button>`;
@@ -532,7 +618,7 @@ class EnergyCostPanel extends HTMLElement {
     const groupes = c.groupes.map((g) => {
       const titre = `<span class="pastille" style="background:${vide(g) ? NEUTRE : couleurs[g.id]}"></span>`
         + `<span class="titre-colonne">${esc(g.nom)}</span><span class="discret compte">${g.membres.length}</span>`;
-      const tete = admin
+      const tete = admin && !g.enCours
         ? `<button type="button" class="tete-colonne" data-action="fiche-groupe" data-valeur="${esc(g.id)}">${titre}</button>`
         : `<div class="tete-colonne">${titre}</div>`;
       let regle;
@@ -564,6 +650,7 @@ class EnergyCostPanel extends HTMLElement {
         <span class="discret">${resume.join(' · ')}</span>
       </div>
       <div class="config">
+        ${this._erreurEcriture ? `<p class="erreur" role="alert">${esc(this._erreurEcriture)}</p>` : ''}
         ${this._carteMaison(c, admin, repereMaison, tz)}
         ${admin ? this._bandeauASuivre(c, glisser) : ''}
         <div class="colonnes-config">${seuls}${groupes}${nouveau}</div>
@@ -666,6 +753,375 @@ class EnergyCostPanel extends HTMLElement {
         ${liens.length ? `<div class="liens">${liens.join('<span class="discret" aria-hidden="true">·</span>')}</div>` : ''}
         ${masquees}
       </section>`;
+  }
+
+  /* -------------------------------------------------------- écritures */
+
+  // Une commande d'écriture. Ne lève jamais : un appel qui échoue devient
+  // `{erreur: {champ: null, message}}`, comme un refus. En succès, l'écran se
+  // redessine avec la configuration renvoyée.
+  async _ecrire(msg) {
+    let r;
+    try {
+      r = await this._hass.callWS(msg);
+    } catch (e) {
+      return { erreur: { champ: null, message: messageEchec(e) } };
+    }
+    if (!r || (!r.config && !r.erreur)) {
+      return { erreur: { champ: null, message: "L'enregistrement a échoué : réponse inattendue de Home Assistant." } };
+    }
+    if (r.config) {
+      this._config = r.config;
+      this._rendre();
+    }
+    return r;
+  }
+
+  // Un geste d'écriture à la fois : un second geste pendant un appel est ignoré,
+  // sinon le rétablissement après une erreur rendrait un état faux.
+  async _geste(fn) {
+    if (this._occupe || !this._estAdmin()) return;
+    this._occupe = true;
+    try {
+      await fn();
+    } finally {
+      this._occupe = false;
+    }
+  }
+
+  // Dépôt d'un appareil (`appareil:<id>`) ou d'une mesure à suivre (`mesure:<sid>`)
+  // dans une colonne : `seuls`, l'id d'un groupe ou `nouveau`. Pendant l'appel, la
+  // carte est déjà à sa nouvelle place, grisée ; une erreur la ramène.
+  async _deposer(source, depot) {
+    const c = this._config;
+    if (!c || typeof source !== 'string' || typeof depot !== 'string') return;
+    const i = source.indexOf(':');
+    if (i < 0) return;
+    const genre = source.slice(0, i);
+    const cle = source.slice(i + 1); // un identifiant de statistique externe contient « : »
+    const groupe = depot === 'seuls' || depot === 'nouveau' ? null : depot;
+    if (groupe != null && !c.groupes.some((g) => g.id === groupe)) return;
+    let mesure = null;
+    if (genre === 'appareil') {
+      const colonne = colonneDe(c, cle);
+      if (colonne == null || colonne === depot) return;
+    } else if (genre === 'mesure') {
+      mesure = c.a_suivre.find((m) => m.statistic_id === cle);
+      if (!mesure) return;
+    } else {
+      return;
+    }
+    await this._geste(async () => {
+      this._erreurEcriture = null;
+      let retour = c; // état rendu si l'appel échoue
+      let local = deplacerLocalement(c, genre, cle, depot, mesure);
+      this._config = local;
+      this._rendre();
+      let r;
+      if (genre === 'appareil') {
+        r = await this._ecrire(depot === 'nouveau'
+          ? { type: 'energy_cost/groupe/enregistrer', nom: NOUVEAU_GROUPE, premier_membre: cle }
+          : { type: 'energy_cost/deplacer', appareil: cle, groupe });
+      } else {
+        r = await this._ecrire({ type: 'energy_cost/appareil/enregistrer', nom: mesure.nom, stat_energie: cle, groupe });
+        if (r.config && depot === 'nouveau') {
+          // L'appareil existe désormais, seul : c'est l'état à rendre si le groupe échoue.
+          retour = r.config;
+          local = deplacerLocalement(r.config, 'appareil', r.id, 'nouveau');
+          this._config = local;
+          this._rendre();
+          r = await this._ecrire({ type: 'energy_cost/groupe/enregistrer', nom: NOUVEAU_GROUPE, premier_membre: r.id });
+        }
+      }
+      if (r.erreur) {
+        if (this._config === local) this._config = retour;
+        this._erreurEcriture = r.erreur.message;
+        this._rendre();
+      } else if (depot === 'nouveau') {
+        this._ouvrirFiche('groupe', r.id); // pour nommer le groupe créé
+      }
+    });
+  }
+
+  async _masquer(sid, masquee) {
+    if (!sid) return;
+    await this._geste(async () => {
+      this._erreurEcriture = null;
+      const r = await this._ecrire({ type: 'energy_cost/masquer', statistic_id: sid, masquee });
+      if (r.erreur) {
+        this._erreurEcriture = r.erreur.message;
+        this._rendre();
+      }
+    });
+  }
+
+  /* ------------------------------------------------- glisser-déposer */
+
+  // Seulement pour un administrateur, écran Configuration en largeur normale, sans fiche ouverte.
+  _peutGlisser() {
+    return this._vue === 'config' && !!this._config && this._estAdmin() && !this._narrow && !this._fiche;
+  }
+
+  _surGlisser(ev) {
+    const el = ev.target && ev.target.closest ? ev.target.closest('[data-glisser]') : null;
+    if (!el || !ev.dataTransfer || !this._peutGlisser()) return;
+    ev.dataTransfer.setData('text/plain', el.dataset.glisser);
+    ev.dataTransfer.effectAllowed = 'move';
+  }
+
+  _surSurvol(ev) {
+    const zone = ev.target && ev.target.closest ? ev.target.closest('[data-depot]') : null;
+    if (!zone || !this._peutGlisser()) return;
+    ev.preventDefault(); // la colonne accepte le dépôt
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+    this._marquerZone(zone);
+  }
+
+  _surSortie(ev) {
+    const zone = ev.target && ev.target.closest ? ev.target.closest('[data-depot]') : null;
+    if (!zone || zone !== this._zone) return;
+    if (ev.relatedTarget && zone.contains && zone.contains(ev.relatedTarget)) return;
+    this._marquerZone(null);
+  }
+
+  _surDepot(ev) {
+    const zone = ev.target && ev.target.closest ? ev.target.closest('[data-depot]') : null;
+    this._marquerZone(null);
+    if (!zone || !this._peutGlisser()) return;
+    ev.preventDefault();
+    const source = ev.dataTransfer ? ev.dataTransfer.getData('text/plain') : '';
+    if (source) this._deposer(source, zone.dataset.depot);
+  }
+
+  // Colonne survolée soulignée, sans redessiner l'écran pendant le glisser.
+  _marquerZone(zone) {
+    if (this._zone === zone) return;
+    if (this._zone && this._zone.classList) this._zone.classList.remove('survol');
+    this._zone = zone;
+    if (zone && zone.classList) zone.classList.add('survol');
+  }
+
+  /* ------------------------------------------------------------ fiches */
+
+  // Valeurs de départ d'une fiche, telles que l'écran les montre (première option
+  // d'une liste comprise) ; null si l'élément n'existe pas ou plus.
+  _valeursFiche(type, id) {
+    const c = this._config;
+    if (type === 'appareil') {
+      const seul = c.appareils.find((a) => a.id === id);
+      if (seul) return { nom: seul.nom, stat_energie: seul.stat_energie, groupe: '' };
+      for (const g of c.groupes) {
+        const m = g.membres.find((a) => a.id === id);
+        if (m) return { nom: m.nom, stat_energie: m.stat_energie, groupe: g.id };
+      }
+      return null;
+    }
+    if (type === 'groupe') {
+      if (id == null) return { nom: '', stat_energie: '', nom_reste: NOM_RESTE };
+      const g = c.groupes.find((x) => x.id === id);
+      return g ? { nom: g.nom, stat_energie: g.stat_energie || '', nom_reste: g.nom_reste || NOM_RESTE } : null;
+    }
+    if (type === 'compteur') {
+      if (id == null) return { periode: Object.keys(PERIODES)[0], stat_energie: '', stat_cout: '' };
+      const x = c.compteurs.find((k) => k.id === id);
+      return x ? { periode: x.periode, stat_energie: x.stat_energie, stat_cout: x.stat_cout || '' } : null;
+    }
+    if (type === 'reglages') {
+      return { abonnement_annuel: nombreAffiche(c.abonnement_annuel), plafond_kwh: nombreAffiche(c.plafond_kwh) };
+    }
+    return null;
+  }
+
+  // Fiches réservées à l'administrateur ; `retour` : bouton qui reprend le focus.
+  _ouvrirFiche(type, id, retour = null) {
+    if (!this._estAdmin() || !this._config || this._vue !== 'config') return;
+    const valeurs = this._valeursFiche(type, id);
+    if (!valeurs) return;
+    this._erreurEcriture = null;
+    this._fiche = { type, id, valeurs, erreur: null, confirmer: false };
+    this._retourFiche = retour;
+    this._rendre();
+    this._focaliser('[role="dialog"] [data-action="champ"]');
+  }
+
+  _fermerFiche() {
+    if (!this._fiche) return;
+    this._fiche = null;
+    this._rendre();
+    const r = this._retourFiche;
+    this._retourFiche = null;
+    if (!r || !this.shadowRoot.querySelectorAll) return;
+    const el = [...this.shadowRoot.querySelectorAll('[data-action]')]
+      .find((x) => x.dataset.action === r.action && x.dataset.valeur === r.valeur);
+    if (el && el.focus) el.focus();
+  }
+
+  _focaliser(sel) {
+    const el = this.shadowRoot.querySelector && this.shadowRoot.querySelector(sel);
+    if (el && el.focus) el.focus();
+  }
+
+  // Message d'enregistrement, clé par clé : HA refuse les clés inconnues et une
+  // clé facultative absente est omise, jamais nulle. `{erreur}` si un nombre est illisible.
+  _messageFiche(f) {
+    const v = f.valeurs;
+    const ident = f.id != null ? { ident: f.id } : {};
+    if (f.type === 'appareil') {
+      return {
+        type: 'energy_cost/appareil/enregistrer', ...ident,
+        nom: v.nom, stat_energie: v.stat_energie, groupe: v.groupe || null,
+      };
+    }
+    if (f.type === 'groupe') {
+      return {
+        type: 'energy_cost/groupe/enregistrer', ...ident,
+        nom: v.nom, stat_energie: v.stat_energie || null, nom_reste: v.nom_reste || null,
+      };
+    }
+    if (f.type === 'compteur') {
+      return {
+        type: 'energy_cost/compteur/enregistrer', ...ident,
+        periode: v.periode, stat_energie: v.stat_energie, stat_cout: String(v.stat_cout || '').trim() || null,
+      };
+    }
+    const abonnement = nombreSaisi(v.abonnement_annuel);
+    const plafond = nombreSaisi(v.plafond_kwh);
+    if (Number.isNaN(abonnement)) {
+      return { erreur: { champ: 'abonnement_annuel', message: 'Indiquez un montant en euros, par exemple 245,50, ou laissez vide.' } };
+    }
+    if (plafond == null || Number.isNaN(plafond)) {
+      return { erreur: { champ: 'plafond_kwh', message: 'Indiquez un nombre de kWh, par exemple 15.' } };
+    }
+    return { type: 'energy_cost/reglages', abonnement_annuel: abonnement, plafond_kwh: plafond };
+  }
+
+  async _enregistrerFiche() {
+    const f = this._fiche;
+    if (!f) return;
+    const msg = this._messageFiche(f);
+    if (msg.erreur) {
+      f.erreur = msg.erreur;
+      this._rendre();
+      this._focaliser('[role="dialog"] [aria-invalid="true"]');
+      return;
+    }
+    await this._geste(async () => this._apresFiche(f, await this._ecrire(msg)));
+  }
+
+  async _supprimerFiche() {
+    const f = this._fiche;
+    const type = f && f.id != null ? SUPPRESSIONS[f.type] : null;
+    if (!type) return;
+    await this._geste(async () => this._apresFiche(f, await this._ecrire({ type, ident: f.id })));
+  }
+
+  // Après l'écriture d'une fiche : fermée en succès, gardée ouverte avec l'erreur sinon.
+  _apresFiche(f, r) {
+    if (this._fiche !== f) return; // fermée pendant l'appel
+    if (!r.erreur) {
+      this._fermerFiche();
+      return;
+    }
+    f.erreur = r.erreur;
+    f.confirmer = false;
+    this._rendre();
+    this._focaliser('[role="dialog"] [aria-invalid="true"]');
+  }
+
+  _rendreFiche(c) {
+    const f = this._fiche;
+    const v = f.valeurs;
+    // Valeurs enregistrées de l'élément (absentes pour un nouveau ou un supprimé).
+    const origine = (f.id != null && this._valeursFiche(f.type, f.id)) || {};
+    const champs = []; // clés dessinées : une erreur sur une autre clé va en tête
+    const erreurDe = (cle) => (f.erreur && f.erreur.champ === cle ? f.erreur.message : null);
+    const attributs = (cle) => `id="fiche-${cle}" data-action="champ" data-valeur="${cle}"`
+      + (erreurDe(cle) ? ` aria-invalid="true" aria-describedby="fiche-erreur-${cle}"` : '');
+    const bloc = (cle, libelle, controle, aide = '') => {
+      champs.push(cle);
+      const msg = erreurDe(cle);
+      return `<div class="champ"><label for="fiche-${cle}">${libelle}</label>${controle}`
+        + (aide ? `<span class="discret">${aide}</span>` : '')
+        + (msg ? `<p class="erreur" role="alert" id="fiche-erreur-${cle}">${esc(msg)}</p>` : '')
+        + '</div>';
+    };
+    const texte = (cle, extra = '') => `<input type="text" class="saisie" ${attributs(cle)}`
+      + ` value="${esc(v[cle] == null ? '' : v[cle])}"${extra}>`;
+    const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
+    const liste = (cle, options) => `<select ${attributs(cle)}>${options}</select>`;
+    // Mesures proposées : l'actuelle, les nouvelles, les masquées.
+    const mesures = (cle, vide) => {
+      const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
+      const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x));
+      const groupeOptions = (titre, lst) => (lst.length ? `<optgroup label="${titre}">`
+        + lst.map((m) => option(m.statistic_id, `${esc(m.nom)} — ${esc(m.statistic_id)}`, m.statistic_id === v[cle])).join('')
+        + '</optgroup>' : '');
+      return liste(cle, (vide ? option('', esc(vide), !v[cle]) : '')
+        + autres.map((x) => option(x, esc(x), x === v[cle])).join('')
+        + groupeOptions('Nouvelles mesures', c.a_suivre)
+        + groupeOptions('Masquées', c.masquees));
+    };
+
+    let titre;
+    let corps;
+    let confirmation = '';
+    const nom = origine.nom != null ? origine.nom : v.nom;
+    if (f.type === 'appareil') {
+      titre = `Appareil « ${esc(nom)} »`;
+      corps = bloc('nom', 'Nom', texte('nom'))
+        + bloc('stat_energie', "Mesure d'énergie", mesures('stat_energie', null))
+        + bloc('groupe', 'Groupe', liste('groupe', option('', 'Aucun (appareil seul)', !v.groupe)
+          + c.groupes.filter((g) => !g.enCours).map((g) => option(g.id, esc(g.nom), g.id === v.groupe)).join('')));
+      confirmation = `Supprimer l'appareil « ${nom} » ? Il disparaît des écrans Jour et Mois ; `
+        + 'sa mesure revient dans « Nouvelles mesures ».';
+    } else if (f.type === 'groupe') {
+      titre = f.id == null ? 'Nouveau groupe' : `Groupe « ${esc(nom)} »`;
+      corps = bloc('nom', 'Nom', texte('nom'))
+        + bloc('stat_energie', 'Compteur du groupe', mesures('stat_energie', 'Aucun compteur'),
+          'Facultatif. Sans compteur, le total du groupe est la somme de ses membres.')
+        + bloc('nom_reste', 'Nom du reste', texte('nom_reste'),
+          `Part du compteur que les membres ne mesurent pas ; « ${NOM_RESTE} » si vide.`);
+      confirmation = `Supprimer le groupe « ${nom} » ? Ses appareils redeviennent des appareils seuls.`;
+    } else if (f.type === 'compteur') {
+      const libelle = (k) => (PERIODES[k] ? PERIODES[k].nom : k);
+      titre = f.id == null ? 'Nouveau compteur' : `Compteur ${esc(libelle(origine.periode))}`;
+      const periodes = PERIODES[v.periode] ? Object.keys(PERIODES) : [...Object.keys(PERIODES), v.periode];
+      corps = bloc('periode', 'Période', liste('periode',
+        periodes.map((k) => option(k, esc(libelle(k)), k === v.periode)).join('')))
+        + bloc('stat_energie', "Index d'énergie (kWh)",
+          mesures('stat_energie', f.id == null ? 'Choisir une mesure…' : null))
+        + bloc('stat_cout', 'Coût total (€)', texte('stat_cout', ' spellcheck="false"'),
+          'Facultatif. Vide : la statistique « index_cost » si elle existe.');
+      confirmation = `Supprimer le compteur ${libelle(origine.periode)} (${origine.stat_energie}) ? `
+        + 'Sa consommation ne comptera plus dans la maison.';
+    } else {
+      titre = 'Abonnement et plafond';
+      corps = bloc('abonnement_annuel', 'Abonnement annuel (€)', texte('abonnement_annuel', ' inputmode="decimal"'),
+        'Vide : non renseigné.')
+        + bloc('plafond_kwh', 'Plafond de saut (kWh)', texte('plafond_kwh', ' inputmode="decimal"'),
+          'Une hausse horaire plus forte est écartée comme un saut de compteur.');
+    }
+    const enTete = f.erreur && !champs.includes(f.erreur.champ)
+      ? `<p class="erreur" role="alert">${esc(f.erreur.message)}</p>` : '';
+    let actions;
+    if (f.confirmer) {
+      actions = '<button type="button" class="bouton" data-action="fiche-annuler">Annuler</button>'
+        + '<button type="button" class="bouton danger plein" data-action="fiche-confirmer">Supprimer</button>';
+    } else {
+      actions = (f.id != null && SUPPRESSIONS[f.type]
+        ? '<button type="button" class="bouton danger a-gauche" data-action="fiche-supprimer">Supprimer</button>' : '')
+        + '<button type="button" class="bouton" data-action="fiche-fermer">Annuler</button>'
+        + '<button type="button" class="bouton principal" data-action="fiche-enregistrer">Enregistrer</button>';
+    }
+    return `
+      <div class="voile" data-action="fiche-fermer"></div>
+      <div class="carte fiche" role="dialog" aria-modal="true" aria-labelledby="fiche-titre">
+        <h2 id="fiche-titre">${titre}</h2>
+        ${enTete}
+        ${corps}
+        ${f.confirmer ? `<p class="confirmation" role="alert">${esc(confirmation)}</p>` : ''}
+        <div class="actions-fiche">${actions}</div>
+      </div>`;
   }
 
   /* ------------------------------------------------------------- jour */
@@ -1113,6 +1569,60 @@ function texteEtat(etat, derniere, tz) {
 }
 
 const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+// Colonne d'un appareil : `seuls`, l'id de son groupe, ou null s'il est inconnu.
+function colonneDe(c, id) {
+  if (c.appareils.some((a) => a.id === id)) return 'seuls';
+  const g = c.groupes.find((x) => x.membres.some((m) => m.id === id));
+  return g ? g.id : null;
+}
+
+// Copie de la configuration où la carte a déjà rejoint la colonne `depot`, marquée
+// en cours ; une mesure y devient un appareil provisoire, « nouveau » un groupe provisoire.
+function deplacerLocalement(c, genre, cle, depot, mesure) {
+  const copie = JSON.parse(JSON.stringify(c));
+  let carte = null;
+  if (genre === 'appareil') {
+    for (const liste of [copie.appareils, ...copie.groupes.map((g) => g.membres)]) {
+      const k = liste.findIndex((a) => a.id === cle);
+      if (k >= 0) carte = liste.splice(k, 1)[0];
+    }
+  } else {
+    copie.a_suivre = copie.a_suivre.filter((m) => m.statistic_id !== cle);
+    carte = { id: '', nom: mesure.nom, stat_energie: cle, derniere: null };
+  }
+  if (!carte) return copie;
+  carte.enCours = true;
+  if (depot === 'seuls') {
+    copie.appareils.push(carte);
+  } else if (depot === 'nouveau') {
+    copie.groupes.push({
+      id: '', nom: NOUVEAU_GROUPE, stat_energie: null, nom_reste: null, derniere: null, membres: [carte], enCours: true,
+    });
+  } else {
+    copie.groupes.find((g) => g.id === depot).membres.push(carte);
+  }
+  return copie;
+}
+
+// Nombre saisi à la française (« 7,5 ») : null si vide, NaN si illisible.
+function nombreSaisi(s) {
+  const t = String(s == null ? '' : s).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+const nombreAffiche = (x) => (x == null ? '' : String(x).replace('.', ','));
+
+// Échec d'un appel WebSocket (`{code, message}` de HA, souvent en anglais) : phrase française.
+function messageEchec(e) {
+  if (e && e.code === 'unauthorized') {
+    return "L'enregistrement a échoué : seul un administrateur peut modifier la configuration.";
+  }
+  const detail = (e && (e.message || e.code)) || String(e);
+  return `L'enregistrement a échoué : ${detail}`;
+}
 
 function premierNiveau(appareils) {
   return appareils.filter((a) => a.groupe == null);

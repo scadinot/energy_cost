@@ -18,6 +18,7 @@ import pytest
 
 from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe, Mesure, calculer_jour
 from custom_components.energy_cost.configuration import decrire_configuration
+from custom_components.energy_cost.regles import MSG_COMPTEUR, MSG_INTROUVABLE
 
 from .donnees import APPAREILS, JOUR, PARIS, compteurs, mesure_26_11
 from .test_calcul_groupes import JOUR_2, _jour as _jour_groupes, _mesure, _mois
@@ -139,6 +140,124 @@ SCENARIOS_CONFIG = [
     {"nom": "configMasqueesSeules", "donnees": "configMasqueesSeules", "admin": True},
 ]
 
+# --- Écritures : glisser-déposer et fiches ---------------------------------------
+
+NUC = Appareil("nuc", "NUC", "sensor.nuc_energy")
+ODYSSEY_SEUL = Appareil("odyssey", "Odyssey", "sensor.odyssey_energy")
+INFO = Groupe("info", "Informatique", None, ("odyssey",))
+SHELLY_10 = _mesure_a_suivre("sensor.shelly_plug_10_energy", "Shelly_Plug_10 Énergie")
+SHELLY_10_APPAREIL = Appareil("a1", "Shelly_Plug_10 Énergie", "sensor.shelly_plug_10_energy")
+
+
+def _config_ecriture(
+    appareils=(NUC, ODYSSEY_SEUL), groupes=(INFO,), *, a_suivre=(SHELLY_10,), abonnement=None
+) -> dict:
+    """Configuration de départ des écritures : NUC seul, Odyssey dans Informatique."""
+    return decrire_configuration(
+        compteurs(), list(appareils), list(groupes), 15.0, abonnement, {}, REF, {},
+        datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
+        a_suivre=a_suivre, masquees=MASQUEES,
+    )
+
+
+ECR = _config_ecriture()
+# Réponse au déplacement de NUC dans Informatique, renommé entre-temps ailleurs :
+# l'écran final doit être celui de la réponse, pas le déplacement local.
+ECR_DEPLACE = _config_ecriture(
+    (Appareil("nuc", "NUC serveur", "sensor.nuc_energy"), ODYSSEY_SEUL),
+    (Groupe("info", "Informatique", None, ("odyssey", "nuc")),),
+)
+ECR_SUIVI = _config_ecriture((NUC, ODYSSEY_SEUL, SHELLY_10_APPAREIL), a_suivre=())
+ECR_NOUVEAU = _config_ecriture(
+    (NUC, ODYSSEY_SEUL, SHELLY_10_APPAREIL),
+    (INFO, Groupe("n1", "Nouveau groupe", None, ("a1",))),
+    a_suivre=(),
+)
+ECR_ECHAPPE = _config_ecriture(
+    (Appareil("x", "A&B <x>", "s.x"),),
+    (Groupe("z", 'Z<i>&"', None, ()),),
+    a_suivre=(_mesure_a_suivre("sensor.prise_a_energy", '<b>&"'),),
+)
+DEPOSER_NUC_INFO = [["deposer", "appareil:nuc", "info"]]
+ENREGISTRER = ["clic", "fiche-enregistrer", None]
+
+SCENARIOS_ECRITURE = [
+    {"nom": "ecrDeplacer", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"config": ECR_DEPLACE, "id": "nuc"}}},
+    {"nom": "ecrReponse", "donnees": "ecrDeplace", "admin": True},
+    {"nom": "ecrGlisser", "donnees": "ecr", "admin": True, "etapes": [["glisser", "appareil:nuc"]]},
+    {"nom": "ecrMemeColonne", "donnees": "ecr", "admin": True, "etapes": [
+        ["deposer", "appareil:nuc", "seuls"], ["deposer", "appareil:odyssey", "info"],
+        ["deposer", "mesure:sensor.inconnue", "info"], ["deposer", "texte quelconque", "info"],
+        ["deposer", "appareil:nuc", "groupe-inconnu"]]},
+    {"nom": "ecrHorsAdmin", "donnees": "ecr", "etapes": DEPOSER_NUC_INFO},
+    {"nom": "ecrEtroit", "donnees": "ecr", "admin": True, "narrow": True, "etapes": DEPOSER_NUC_INFO},
+    {"nom": "ecrMesureNouveau", "donnees": "ecr", "admin": True,
+     "etapes": [["deposer", "mesure:sensor.shelly_plug_10_energy", "nouveau"]],
+     "ecritures": {
+         "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
+         "energy_cost/groupe/enregistrer": {"config": ECR_NOUVEAU, "id": "n1"},
+     }},
+    {"nom": "ecrAppareilNouveau", "donnees": "ecr", "admin": True,
+     "etapes": [["deposer", "appareil:nuc", "nouveau"]],
+     "ecritures": {"energy_cost/groupe/enregistrer": {"config": ECR_NOUVEAU, "id": "n1"}}},
+    {"nom": "ecrRefus", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
+    {"nom": "ecrException", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"exception": "Connection lost"}}},
+    {"nom": "ecrSuivreMasquer", "donnees": "ecr", "admin": True, "etapes": [
+        ["clic", "suivre", "sensor.shelly_plug_10_energy"],
+        ["clic", "masquer", "sensor.shelly_plug_10_energy"],
+        ["clic", "reafficher", "sensor.vieux_energy"]],
+     "ecritures": {
+         "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
+         "energy_cost/masquer": {"config": ECR, "id": "sensor.shelly_plug_10_energy"},
+     }},
+    {"nom": "ecrSuivreEtroit", "donnees": "ecr", "admin": True, "narrow": True,
+     "etapes": [["clic", "suivre", "sensor.shelly_plug_10_energy"]],
+     "ecritures": {"energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"}}},
+    {"nom": "ecrFicheAppareil", "donnees": "ecr", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "odyssey"], ["photo", "ouverte"],
+        ["saisir", "nom", "Écran Odyssey"], ["saisir", "groupe", ""], ENREGISTRER],
+     "ecritures": {"energy_cost/appareil/enregistrer": {"config": ECR, "id": "odyssey"}}},
+    {"nom": "ecrFicheErreur", "donnees": "ecr", "admin": True,
+     "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
+     "ecritures": {"energy_cost/appareil/enregistrer": {
+         "erreur": {"champ": "stat_energie", "message": MSG_COMPTEUR}}}},
+    {"nom": "ecrFicheGroupeSupprimer", "donnees": "ecr", "admin": True, "etapes": [
+        ["clic", "fiche-groupe", "info"], ["clic", "fiche-supprimer", None], ["photo", "confirmer"],
+        ["clic", "fiche-confirmer", None]],
+     "ecritures": {"energy_cost/groupe/supprimer": {"config": ECR, "id": "info"}}},
+    {"nom": "ecrNouveauCompteur", "donnees": "ecr", "admin": True, "clics": [["maison", None]],
+     "etapes": [["clic", "nouveau-compteur", None], ["photo", "ouverte"],
+                ["saisir", "periode", "rouge_hp"],
+                ["saisir", "stat_energie", "sensor.shelly_plug_10_energy"], ENREGISTRER],
+     "ecritures": {"energy_cost/compteur/enregistrer": {"config": ECR, "id": "k1"}}},
+    {"nom": "ecrReglages", "donnees": "ecr", "admin": True, "clics": [["maison", None]],
+     "etapes": [["clic", "fiche-reglages", None], ["saisir", "abonnement_annuel", "245"],
+                ["saisir", "plafond_kwh", "15"], ENREGISTRER],
+     "ecritures": {"energy_cost/reglages": {"config": ECR, "id": ""}}},
+    {"nom": "ecrReglagesVide", "donnees": "ecrAbonne", "admin": True, "clics": [["maison", None]],
+     "etapes": [["clic", "fiche-reglages", None], ["photo", "ouverte"],
+                ["saisir", "abonnement_annuel", ""], ["saisir", "plafond_kwh", "7,5"], ENREGISTRER],
+     "ecritures": {"energy_cost/reglages": {"config": ECR, "id": ""}}},
+    {"nom": "ecrReglagesIllisible", "donnees": "ecr", "admin": True, "clics": [["maison", None]],
+     "etapes": [["clic", "fiche-reglages", None], ["saisir", "plafond_kwh", "beaucoup"], ENREGISTRER],
+     "ecritures": {"energy_cost/reglages": {"config": ECR, "id": ""}}},
+    {"nom": "ecrNouveauGroupe", "donnees": "ecr", "admin": True, "etapes": [
+        ["clic", "nouveau-groupe", None], ["saisir", "nom", "Cuisine"], ENREGISTRER],
+     "ecritures": {"energy_cost/groupe/enregistrer": {"config": ECR, "id": "n2"}}},
+    {"nom": "ecrEchap", "donnees": "ecr", "admin": True,
+     "etapes": [["clic", "fiche-appareil", "nuc"], ["photo", "ouverte"], ["touche", "Escape"]]},
+    {"nom": "ecrFermer", "donnees": "ecr", "admin": True,
+     "etapes": [["clic", "fiche-groupe", "info"], ["photo", "ouverte"], ["clic", "fiche-fermer", None]]},
+    {"nom": "ecrFicheHorsAdmin", "donnees": "ecr",
+     "etapes": [["clic", "fiche-appareil", "nuc"], ["clic", "fiche-groupe", "info"]]},
+    {"nom": "ecrEchappe", "donnees": "ecrEchappe", "admin": True, "etapes": [
+        ["clic", "fiche-groupe", "z"], ["photo", "groupe"], ["clic", "fiche-fermer", None],
+        ["clic", "fiche-appareil", "x"]]},
+]
+
 
 def _texte(html: str) -> str:
     """Texte visible : balises retirées, espaces insécables normalisés."""
@@ -167,7 +286,11 @@ def rendu(tmp_path_factory) -> dict:
         "configRiche": _config(REF, groupes_vides=(BUANDERIE,), a_suivre=A_SUIVRE, masquees=MASQUEES),
         "configNombreuses": _config(REF, a_suivre=NOMBREUSES),
         "configMasqueesSeules": _config(REF, masquees=MASQUEES),
-        "scenariosConfig": SCENARIOS_CONFIG,
+        "ecr": ECR,
+        "ecrDeplace": ECR_DEPLACE,
+        "ecrAbonne": _config_ecriture(abonnement=245.0),
+        "ecrEchappe": ECR_ECHAPPE,
+        "scenariosConfig": SCENARIOS_CONFIG + SCENARIOS_ECRITURE,
         "moisGroupesMuet": _mois([
             _jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"]))
         ]),
@@ -607,3 +730,194 @@ def test_ligne_du_mois_annonce_kwh_et_cout(rendu):
     labels = re.findall(r'aria-label="(Ouvrir le [^"]*)"', rendu["moisGroupes"]["html"])
     assert labels
     assert all("kWh" in l and "€" in l for l in labels)
+
+
+# --- Écran Configuration : glisser-déposer, fiches et écritures ------------------
+
+
+def _ecritures(resultat: dict) -> list[dict]:
+    """Appels d'écriture : tout sauf la lecture du jour et celle de la configuration."""
+    return [c for c in resultat["calls"] if c["type"] not in ("energy_cost/day", "energy_cost/config")]
+
+
+def _fiche(html: str) -> str:
+    """Boîte de dialogue de la fiche ouverte (vide s'il n'y en a pas)."""
+    m = re.search(r'<div [^>]*role="dialog".*', html, re.S)
+    return m.group(0) if m else ""
+
+
+def _alerte(html: str) -> str:
+    return unescape(re.search(r'<p class="erreur" role="alert"[^>]*>(.*?)</p>', html, re.S).group(1))
+
+
+def _carte_en_cours(html: str) -> str:
+    """Texte de la carte grisée pendant une écriture."""
+    return _texte(re.search(r'<div class="carte-app en-cours"[^>]*>(.*?)</div>', html, re.S).group(1))
+
+
+def test_depot_appareil_vers_groupe(rendu):
+    r = rendu["ecrDeplacer"]
+    assert _ecritures(r) == [{"type": "energy_cost/deplacer", "appareil": "nuc", "groupe": "info"}]
+    # Pendant l'appel : la carte est déjà dans le groupe, grisée.
+    pendant = _colonnes(r["pendant"][0])
+    assert "NUC" in _cartes(pendant["info"]) and "NUC" not in _cartes(pendant["seuls"])
+    assert "NUC" in _carte_en_cours(pendant["info"])
+    # Après : l'écran est exactement celui de la réponse.
+    assert r["html"] == rendu["ecrReponse"]["html"]
+    assert "NUC serveur" in _cartes(_colonnes(r["html"])["info"])
+
+
+def test_glisser_porte_la_source(rendu):
+    assert rendu["ecrGlisser"]["glisse"] == {"text/plain": "appareil:nuc"}
+
+
+def test_depot_meme_colonne_sans_appel(rendu):
+    """Même colonne, source ou zone inconnue, hors admin, largeur étroite : aucun appel."""
+    for nom in ("ecrMemeColonne", "ecrHorsAdmin", "ecrEtroit"):
+        assert _ecritures(rendu[nom]) == [], nom
+        assert 'class="carte-app en-cours"' not in rendu[nom]["html"], nom
+        assert 'role="alert"' not in rendu[nom]["html"], nom
+    assert "NUC" in _cartes(_colonnes(rendu["ecrMemeColonne"]["html"])["seuls"])
+
+
+def test_depot_mesure_vers_nouveau_groupe(rendu):
+    r = rendu["ecrMesureNouveau"]
+    assert _ecritures(r) == [
+        {"type": "energy_cost/appareil/enregistrer", "nom": "Shelly_Plug_10 Énergie",
+         "stat_energie": "sensor.shelly_plug_10_energy", "groupe": None},
+        {"type": "energy_cost/groupe/enregistrer", "nom": "Nouveau groupe", "premier_membre": "a1"},
+    ]
+    # Pendant les deux appels, la mesure est une carte grisée dans une colonne nouvelle.
+    for pendant in r["pendant"]:
+        assert "Shelly_Plug_10 Énergie" in _carte_en_cours(pendant)
+        assert 'data-glisser="mesure:sensor.shelly_plug_10_energy"' not in pendant
+    # Puis la fiche du groupe créé, pour le nommer.
+    fiche = _fiche(r["html"])
+    assert 'value="Nouveau groupe"' in fiche
+    assert 'data-action="fiche-supprimer"' in fiche
+    # Appareil déposé sur « Nouveau groupe » : un seul appel, puis la fiche.
+    a = rendu["ecrAppareilNouveau"]
+    assert _ecritures(a) == [
+        {"type": "energy_cost/groupe/enregistrer", "nom": "Nouveau groupe", "premier_membre": "nuc"},
+    ]
+    assert "NUC" in _carte_en_cours(a["pendant"][0])
+    assert 'value="Nouveau groupe"' in _fiche(a["html"])
+
+
+def test_depot_refuse_retablit(rendu):
+    for nom in ("ecrRefus", "ecrException"):
+        r = rendu[nom]
+        assert "NUC" in _cartes(_colonnes(r["pendant"][0])["info"]), nom
+        colonnes = _colonnes(r["html"])
+        assert "NUC" in _cartes(colonnes["seuls"]) and "NUC" not in _cartes(colonnes["info"]), nom
+        assert 'class="carte-app en-cours"' not in r["html"], nom
+    assert _alerte(rendu["ecrRefus"]["html"]) == MSG_INTROUVABLE
+    assert _alerte(rendu["ecrException"]["html"]).startswith("L'enregistrement a échoué")
+
+
+def test_suivre_et_masquer(rendu):
+    suivre = {"type": "energy_cost/appareil/enregistrer", "nom": "Shelly_Plug_10 Énergie",
+              "stat_energie": "sensor.shelly_plug_10_energy", "groupe": None}
+    assert _ecritures(rendu["ecrSuivreMasquer"]) == [
+        suivre,
+        {"type": "energy_cost/masquer", "statistic_id": "sensor.shelly_plug_10_energy", "masquee": True},
+        {"type": "energy_cost/masquer", "statistic_id": "sensor.vieux_energy", "masquee": False},
+    ]
+    # En largeur étroite, « Suivre » reste l'accès.
+    assert _ecritures(rendu["ecrSuivreEtroit"]) == [suivre]
+    assert "Shelly_Plug_10 Énergie" in _cartes(_colonnes(rendu["ecrSuivreEtroit"]["html"])["seuls"])
+
+
+def test_fiche_appareil_enregistrer(rendu):
+    r = rendu["ecrFicheAppareil"]
+    ouverte = r["photos"]["ouverte"]
+    titre = re.search(r'role="dialog" aria-modal="true" aria-labelledby="([^"]+)"', ouverte).group(1)
+    assert f'id="{titre}"' in ouverte
+    assert 'value="Odyssey"' in ouverte
+    # Groupe : « Aucun (appareil seul) » puis les groupes, l'actuel choisi.
+    assert re.search(r'<option value="">Aucun \(appareil seul\)</option>\s*'
+                     r'<option value="info" selected>Informatique</option>', ouverte)
+    # Mesure : l'actuelle, les nouvelles, les masquées.
+    for sid in ("sensor.odyssey_energy", "sensor.shelly_plug_10_energy", "sensor.vieux_energy"):
+        assert f'<option value="{sid}"' in ouverte
+    assert re.search(r'<option value="sensor.odyssey_energy" selected', ouverte)
+    # Arrière-plan inerte tant que la fiche est ouverte.
+    assert re.search(r"<main [^>]*inert", ouverte)
+    assert _ecritures(r) == [{
+        "type": "energy_cost/appareil/enregistrer", "ident": "odyssey", "nom": "Écran Odyssey",
+        "stat_energie": "sensor.odyssey_energy", "groupe": None,
+    }]
+    assert 'role="dialog"' not in r["html"]
+    assert "inert" not in r["html"]
+
+
+def test_fiche_erreur_sous_le_champ(rendu):
+    html = rendu["ecrFicheErreur"]["html"]
+    fiche = _fiche(html)
+    assert fiche
+    i = fiche.index(MSG_COMPTEUR)
+    assert fiche.index('data-valeur="stat_energie"') < i < fiche.index('data-valeur="groupe"')
+    assert re.search(r'<p class="erreur" role="alert" id="([^"]+)">' + re.escape(MSG_COMPTEUR), fiche)
+    assert re.search(r'data-valeur="stat_energie"[^>]*aria-invalid="true"', fiche)
+
+
+def test_fiche_groupe_supprimer_confirme(rendu):
+    r = rendu["ecrFicheGroupeSupprimer"]
+    confirmer = _fiche(r["photos"]["confirmer"])
+    assert ("Supprimer le groupe « Informatique » ? Ses appareils redeviennent des appareils seuls."
+            in _texte(confirmer))
+    assert 'data-action="fiche-confirmer"' in confirmer
+    assert _ecritures(r) == [{"type": "energy_cost/groupe/supprimer", "ident": "info"}]
+    assert 'role="dialog"' not in r["html"]
+
+
+def test_fiche_compteur_et_reglages(rendu):
+    nouveau = rendu["ecrNouveauCompteur"]
+    ouverte = _fiche(nouveau["photos"]["ouverte"])
+    assert 'data-valeur="periode"' in ouverte and 'data-valeur="stat_cout"' in ouverte
+    assert 'data-action="fiche-supprimer"' not in ouverte
+    assert _ecritures(nouveau) == [{
+        "type": "energy_cost/compteur/enregistrer", "periode": "rouge_hp",
+        "stat_energie": "sensor.shelly_plug_10_energy", "stat_cout": None,
+    }]
+    assert _ecritures(rendu["ecrReglages"]) == [
+        {"type": "energy_cost/reglages", "abonnement_annuel": 245, "plafond_kwh": 15},
+    ]
+    vide = rendu["ecrReglagesVide"]
+    assert 'value="245"' in _fiche(vide["photos"]["ouverte"])
+    assert _ecritures(vide) == [
+        {"type": "energy_cost/reglages", "abonnement_annuel": None, "plafond_kwh": 7.5},
+    ]
+    # Nombre illisible : erreur sous le champ, rien d'envoyé.
+    illisible = rendu["ecrReglagesIllisible"]
+    assert _ecritures(illisible) == []
+    fiche = _fiche(illisible["html"])
+    assert fiche.index('data-valeur="plafond_kwh"') < fiche.index('role="alert"')
+
+
+def test_nouveau_groupe_par_le_bouton(rendu):
+    assert _ecritures(rendu["ecrNouveauGroupe"]) == [{
+        "type": "energy_cost/groupe/enregistrer", "nom": "Cuisine",
+        "stat_energie": None, "nom_reste": "Autres",
+    }]
+
+
+def test_fiche_fermer_et_echap(rendu):
+    for nom in ("ecrEchap", "ecrFermer"):
+        assert 'role="dialog"' in rendu[nom]["photos"]["ouverte"], nom
+        assert 'role="dialog"' not in rendu[nom]["html"], nom
+    # Hors admin, aucune fiche ne s'ouvre.
+    assert 'role="dialog"' not in rendu["ecrFicheHorsAdmin"]["html"]
+
+
+def test_fiche_noms_echappes(rendu):
+    r = rendu["ecrEchappe"]
+    groupe = _fiche(r["photos"]["groupe"])
+    appareil = _fiche(r["html"])
+    for fiche in (groupe, appareil):
+        assert fiche
+        assert "<i>" not in fiche and "<b>" not in fiche and "<x>" not in fiche
+    assert 'value="Z&lt;i&gt;&amp;&quot;"' in groupe
+    assert 'value="A&amp;B &lt;x&gt;"' in appareil
+    assert ">Z&lt;i&gt;&amp;&quot;</option>" in appareil
+    assert "&lt;b&gt;&amp;&quot;" in appareil

@@ -60,6 +60,37 @@ function declencher(el, type, action, valeur) {
   for (const fn of el.shadowRoot.listeners[type] || []) fn(ev);
 }
 
+// Glisser-déposer : début du glisser sur l'élément `data-glisser`, renvoie les données posées.
+function glisser(el, source) {
+  const donne = {};
+  const ev = {
+    dataTransfer: { setData: (type, v) => { donne[type] = v; } },
+    target: { closest: (sel) => (sel === '[data-glisser]' ? { dataset: { glisser: source } } : null) },
+  };
+  for (const fn of el.shadowRoot.listeners.dragstart || []) fn(ev);
+  return donne;
+}
+// Dépôt de `source` (« appareil:<id> », « mesure:<sid> ») sur la zone `data-depot`.
+function deposer(el, source, depot) {
+  const ev = {
+    preventDefault() {},
+    dataTransfer: { getData: () => source },
+    target: { closest: (sel) => (sel === '[data-depot]' ? { dataset: { depot } } : null) },
+  };
+  for (const fn of el.shadowRoot.listeners.drop || []) fn(ev);
+}
+// Saisie dans un champ de fiche (`data-action="champ"`), comme un événement `change`.
+function saisir(el, cle, valeur) {
+  const t = { dataset: { action: 'champ', valeur: cle }, value: valeur };
+  const ev = { target: { ...t, closest: () => t } };
+  for (const fn of el.shadowRoot.listeners.change || []) fn(ev);
+}
+// Touche du clavier (Échap…).
+function toucher(el, key) {
+  const ev = { key, preventDefault() {}, target: { closest: () => null } };
+  for (const fn of el.shadowRoot.listeners.keydown || []) fn(ev);
+}
+
 // `admin` : utilisateur administrateur (hass.user.is_admin) ; `narrow` : largeur étroite.
 async function ouvrir(reponse, { admin = false, narrow = false } = {}) {
   const calls = [];
@@ -191,16 +222,42 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.moisGroupeMuetOuvert = etat(gm);
   }
 
-  // Écran Configuration : un scénario = données, droits, largeur, clics après l'ouverture.
+  // Écran Configuration : un scénario = données, droits, largeur, clics après l'ouverture,
+  // puis étapes (clic, saisir, deposer, glisser, touche, photo) et réponses des écritures.
+  // `ecritures` : type de commande -> réponse ({config, id}, {erreur}, ou {exception} qui
+  // fait échouer l'appel) ; une liste est consommée dans l'ordre.
   for (const sc of donnees.scenariosConfig || []) {
     const conf = donnees[sc.donnees];
-    const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour),
-      { admin: !!sc.admin, narrow: !!sc.narrow });
+    const ecritures = sc.ecritures || {};
+    const pendant = []; // écran au moment de chaque écriture
+    let courant = null;
+    const c = await ouvrir((msg) => {
+      if (msg.type === 'energy_cost/config') return conf;
+      if (!(msg.type in ecritures)) return donnees.jour;
+      pendant.push(courant ? courant.el.shadowRoot.innerHTML : '');
+      const file = ecritures[msg.type];
+      const r = Array.isArray(file) ? file.shift() : file;
+      if (r && r.exception) throw { code: 'unknown_error', message: r.exception };
+      return r;
+    }, { admin: !!sc.admin, narrow: !!sc.narrow });
+    courant = c;
     declencher(c.el, 'click', 'vue', 'config');
     await attendre();
     for (const [action, valeur] of sc.clics || []) declencher(c.el, 'click', action, valeur);
     if (sc.devientEtroit) c.el.narrow = true; // largeur réduite écran ouvert
-    result[sc.nom] = etat(c);
+    const photos = {};
+    let glisse = null;
+    for (const [genre, a, b] of sc.etapes || []) {
+      if (genre === 'clic') declencher(c.el, 'click', a, b === null ? undefined : b);
+      else if (genre === 'saisir') saisir(c.el, a, b);
+      else if (genre === 'deposer') deposer(c.el, a, b);
+      else if (genre === 'glisser') glisse = glisser(c.el, a);
+      else if (genre === 'touche') toucher(c.el, a);
+      else if (genre === 'photo') photos[a] = c.el.shadowRoot.innerHTML;
+      else throw new Error(`étape inconnue : ${genre}`);
+      await attendre();
+    }
+    result[sc.nom] = { ...etat(c), pendant, photos, glisse };
   }
 
   process.stdout.write(JSON.stringify(result));
