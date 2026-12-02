@@ -16,7 +16,12 @@ class FakeRoot {
 }
 class FakeHTMLElement {
   attachShadow() { this.shadowRoot = new FakeRoot(); return this.shadowRoot; }
-  toggleAttribute() {}
+  // Attributs de l'hôte (narrow, occupe…) relevés pour les tests.
+  toggleAttribute(nom, force) {
+    this.attributs = this.attributs || {};
+    this.attributs[nom] = force === undefined ? !this.attributs[nom] : !!force;
+    return this.attributs[nom];
+  }
 }
 const registry = {};
 globalThis.HTMLElement = FakeHTMLElement;
@@ -60,13 +65,46 @@ function declencher(el, type, action, valeur) {
   for (const fn of el.shadowRoot.listeners[type] || []) fn(ev);
 }
 
-async function ouvrir(reponse) {
+// Glisser-déposer : début du glisser sur l'élément `data-glisser`, renvoie les données posées.
+function glisser(el, source) {
+  const donne = {};
+  const ev = {
+    dataTransfer: { setData: (type, v) => { donne[type] = v; } },
+    target: { closest: (sel) => (sel === '[data-glisser]' ? { dataset: { glisser: source } } : null) },
+  };
+  for (const fn of el.shadowRoot.listeners.dragstart || []) fn(ev);
+  return donne;
+}
+// Dépôt de `source` (« appareil:<id> », « mesure:<sid> ») sur la zone `data-depot`.
+function deposer(el, source, depot) {
+  const ev = {
+    preventDefault() {},
+    dataTransfer: { getData: () => source },
+    target: { closest: (sel) => (sel === '[data-depot]' ? { dataset: { depot } } : null) },
+  };
+  for (const fn of el.shadowRoot.listeners.drop || []) fn(ev);
+}
+// Saisie dans un champ de fiche (`data-action="champ"`), comme un événement `change`.
+function saisir(el, cle, valeur) {
+  const t = { dataset: { action: 'champ', valeur: cle }, value: valeur };
+  const ev = { target: { ...t, closest: () => t } };
+  for (const fn of el.shadowRoot.listeners.change || []) fn(ev);
+}
+// Touche du clavier (Échap…).
+function toucher(el, key) {
+  const ev = { key, preventDefault() {}, target: { closest: () => null } };
+  for (const fn of el.shadowRoot.listeners.keydown || []) fn(ev);
+}
+
+// `admin` : utilisateur administrateur (hass.user.is_admin) ; `narrow` : largeur étroite.
+async function ouvrir(reponse, { admin = false, narrow = false } = {}) {
   const calls = [];
   const el = new Panel();
   el.panel = { config: {} };
-  el.narrow = false;
+  el.narrow = narrow;
   el.hass = {
     language: 'fr',
+    ...(admin ? { user: { is_admin: true } } : {}),
     config: { time_zone: 'Europe/Paris' },
     callWS: (msg) => {
       calls.push(msg);
@@ -189,13 +227,54 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.moisGroupeMuetOuvert = etat(gm);
   }
 
-  for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef],
-    ['configMaisonMuette', donnees.configMaisonMuette]]) {
-    if (!conf) continue;
-    const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour));
+  // Écran Configuration : un scénario = données, droits, largeur, clics après l'ouverture,
+  // puis étapes (clic, saisir, deposer, glisser, touche, photo) et réponses des écritures.
+  // `ecritures` : type de commande -> réponse ({config, id}, {erreur}, ou {exception} qui
+  // fait échouer l'appel) ; une liste est consommée dans l'ordre. `{retenue: réponse}` :
+  // l'appel reste en cours jusqu'à l'étape `liberer`. `relecture` : données renvoyées
+  // aux lectures de la configuration qui suivent la première.
+  for (const sc of donnees.scenariosConfig || []) {
+    const conf = donnees[sc.donnees];
+    const ecritures = sc.ecritures || {};
+    const pendant = []; // écran au moment de chaque écriture
+    const occupePendant = []; // attribut `occupe` de l'hôte au moment de chaque écriture
+    const retenues = [];
+    let lectures = 0;
+    let courant = null;
+    const c = await ouvrir((msg) => {
+      if (msg.type === 'energy_cost/config') {
+        lectures += 1;
+        return lectures > 1 && sc.relecture ? donnees[sc.relecture] : conf;
+      }
+      if (!(msg.type in ecritures)) return donnees.jour;
+      pendant.push(courant ? courant.el.shadowRoot.innerHTML : '');
+      occupePendant.push(!!(courant && courant.el.attributs && courant.el.attributs.occupe));
+      const file = ecritures[msg.type];
+      const r = Array.isArray(file) ? file.shift() : file;
+      if (r && r.exception) throw { code: 'unknown_error', message: r.exception };
+      if (r && r.retenue) return new Promise((ok) => retenues.push(() => ok(r.retenue)));
+      return r;
+    }, { admin: !!sc.admin, narrow: !!sc.narrow });
+    courant = c;
     declencher(c.el, 'click', 'vue', 'config');
     await attendre();
-    result[nom] = etat(c);
+    for (const [action, valeur] of sc.clics || []) declencher(c.el, 'click', action, valeur);
+    if (sc.devientEtroit) c.el.narrow = true; // largeur réduite écran ouvert
+    const photos = {};
+    let glisse = null;
+    for (const [genre, a, b] of sc.etapes || []) {
+      if (genre === 'clic') declencher(c.el, 'click', a, b === null ? undefined : b);
+      else if (genre === 'saisir') saisir(c.el, a, b);
+      else if (genre === 'deposer') deposer(c.el, a, b);
+      else if (genre === 'glisser') glisse = glisser(c.el, a);
+      else if (genre === 'touche') toucher(c.el, a);
+      else if (genre === 'photo') photos[a] = c.el.shadowRoot.innerHTML;
+      else if (genre === 'liberer') for (const ok of retenues.splice(0)) ok();
+      else throw new Error(`étape inconnue : ${genre}`);
+      await attendre();
+    }
+    const occupe = !!(c.el.attributs && c.el.attributs.occupe);
+    result[sc.nom] = { ...etat(c), pendant, occupePendant, occupe, photos, glisse };
   }
 
   process.stdout.write(JSON.stringify(result));

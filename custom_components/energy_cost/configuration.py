@@ -7,10 +7,12 @@ mesures lues dans le recorder et les prix de référence. L'état d'une mesure
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Mapping
 from datetime import date, datetime
 
 from .calcul import Appareil, Compteur, Groupe
-from .const import PERIODES
+from .const import DOC_APPAREILS, DOC_COMPTEURS, DOC_GROUPES, DOC_MASQUEES, PERIODES
+from .regles import est_energie
 
 
 def _cle_nom(nom: str, ident: str) -> tuple[str, str]:
@@ -34,6 +36,31 @@ def _appareil(appareil: Appareil, dernieres: dict[str, datetime | None]) -> dict
     }
 
 
+def mesures_a_suivre(
+    stats: dict[str, dict], document: Mapping, noms: Mapping[str, str | None]
+) -> tuple[list[dict], list[dict]]:
+    """Mesures d'énergie du recorder à suivre, puis celles que l'utilisateur a masquées.
+
+    Sont écartées les statistiques déjà utilisées (compteurs, appareils, groupes,
+    groupes vides compris) et celles qui ne sont pas de l'énergie.
+    """
+    utilisees = {
+        element.get("stat_energie")
+        for cle in (DOC_COMPTEURS, DOC_APPAREILS, DOC_GROUPES)
+        for element in document.get(cle, [])
+    }
+    masquees = set(document.get(DOC_MASQUEES, []))
+
+    def ligne(sid: str) -> dict:
+        return {"statistic_id": sid, "nom": noms.get(sid) or sid}
+
+    candidates = [sid for sid, meta in stats.items() if est_energie(meta) and sid not in utilisees]
+    a_suivre = [ligne(s) for s in candidates if s not in masquees]
+    cachees = [ligne(s) for s in candidates if s in masquees]
+    cle = lambda ligne: _cle_nom(ligne["nom"], ligne["statistic_id"])  # noqa: E731
+    return sorted(a_suivre, key=cle), sorted(cachees, key=cle)
+
+
 def decrire_configuration(
     compteurs: list[Compteur],
     appareils: list[Appareil],
@@ -44,6 +71,10 @@ def decrire_configuration(
     reference: datetime | None,
     prix: dict[str, tuple[float, date]],
     maintenant: datetime,
+    *,
+    groupes_vides: list[Groupe] = (),
+    a_suivre: list[dict] = (),
+    masquees: list[dict] = (),
 ) -> dict:
     """Compteurs, groupes et appareils seuls, avec statistique, prix et dernière mesure.
 
@@ -57,6 +88,7 @@ def decrire_configuration(
         connu = prix.get(compteur.stat_energie)
         lignes_compteurs.append(
             {
+                "id": compteur.id,
                 "periode": compteur.periode,
                 "stat_energie": compteur.stat_energie,
                 "stat_cout": compteur.stat_cout,
@@ -69,7 +101,7 @@ def decrire_configuration(
     par_id = {a.id: a for a in appareils}
     membres_ids = {m for g in groupes for m in g.membres}
     lignes_groupes = []
-    for groupe in sorted(groupes, key=lambda g: _cle_nom(g.nom, g.id)):
+    for groupe in sorted([*groupes, *groupes_vides], key=lambda g: _cle_nom(g.nom, g.id)):
         membres = sorted(
             (par_id[m] for m in groupe.membres if m in par_id),
             key=lambda a: _cle_nom(a.nom, a.id),
@@ -99,4 +131,6 @@ def decrire_configuration(
         "compteurs": lignes_compteurs,
         "groupes": lignes_groupes,
         "appareils": [_appareil(a, dernieres) for a in seuls],
+        "a_suivre": list(a_suivre),
+        "masquees": list(masquees),
     }

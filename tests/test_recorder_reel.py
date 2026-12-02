@@ -10,19 +10,20 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_import_statistics
-from homeassistant.config_entries import ConfigSubentryData
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
 from custom_components.energy_cost.const import (
+    CONF_ID,
     CONF_NOM,
     CONF_PERIODE,
     CONF_STAT_COUT,
     CONF_STAT_ENERGIE,
     DOMAIN,
 )
+from custom_components.energy_cost.document import document_vide
 
 from custom_components.energy_cost.websocket import async_jour
 
@@ -76,27 +77,20 @@ async def test_jour_26_11_depuis_le_recorder(hass, freezer) -> None:
         domain=DOMAIN,
         data={},
         unique_id=DOMAIN,
-        subentries_data=[
-            *[
-                ConfigSubentryData(
-                    data={
-                        CONF_STAT_ENERGIE: stat,
-                        CONF_STAT_COUT: f"{stat}_cost",
-                        CONF_PERIODE: periode,
-                    },
-                    subentry_type="compteur",
-                    title=periode,
-                    unique_id=None,
-                )
+        version=2,
+        options={
+            **document_vide(),
+            "compteurs": [
+                {
+                    CONF_ID: f"c_{periode}",
+                    CONF_PERIODE: periode,
+                    CONF_STAT_ENERGIE: stat,
+                    CONF_STAT_COUT: f"{stat}_cost",
+                }
                 for stat, periode in PERIODE_DE.items()
             ],
-            ConfigSubentryData(
-                data={CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN},
-                subentry_type="appareil",
-                title="Ryzen",
-                unique_id=None,
-            ),
-        ],
+            "appareils": [{CONF_ID: "ryzen", CONF_NOM: "Ryzen", CONF_STAT_ENERGIE: RYZEN}],
+        },
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

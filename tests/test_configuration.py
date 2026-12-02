@@ -4,7 +4,10 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from custom_components.energy_cost.calcul import Appareil, Compteur, Groupe
-from custom_components.energy_cost.configuration import decrire_configuration
+from custom_components.energy_cost.configuration import (
+    decrire_configuration,
+    mesures_a_suivre,
+)
 
 REF = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
 MAINTENANT = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
@@ -24,6 +27,7 @@ def test_compteurs_dans_l_ordre_des_periodes():
     )
     assert [c["periode"] for c in r["compteurs"]] == ["bleu_hc", "bleu_hp"]
     assert r["compteurs"][1] == {
+        "id": "",
         "periode": "bleu_hp",
         "stat_energie": "s.hp",
         "stat_cout": "s.hp_cost",
@@ -99,3 +103,71 @@ def test_prix_propre_a_chaque_compteur():
     )
     prix = {c["stat_energie"]: (c["prix"], c["prix_date"]) for c in r["compteurs"]}
     assert prix == {"s.b1": (0.2276, "2026-11-30"), "s.b2": (None, None)}
+
+
+def test_compteur_avec_id():
+    r = decrire_configuration(
+        [Compteur("s.hp", None, "bleu_hp", "c1")], [], [], 15.0, None, {}, None, {}, MAINTENANT
+    )
+    assert r["compteurs"][0]["id"] == "c1"
+    assert r["a_suivre"] == [] and r["masquees"] == []
+
+
+def test_groupe_vide_decrit():
+    r = decrire_configuration(
+        [],
+        [],
+        [Groupe("g1", "Zèbre", None, (), "Autres")],
+        15.0,
+        None,
+        {},
+        None,
+        {},
+        MAINTENANT,
+        groupes_vides=[Groupe("g2", "Vide", None, (), "Autres")],
+    )
+    assert [g["id"] for g in r["groupes"]] == ["g2", "g1"]
+    assert r["groupes"][0] == {
+        "id": "g2",
+        "nom": "Vide",
+        "stat_energie": None,
+        "nom_reste": "Autres",
+        "derniere": None,
+        "membres": [],
+    }
+
+
+def _stat(energie: bool = True) -> dict:
+    return {"has_sum": True, "unit_class": "energy" if energie else None}
+
+
+def test_mesures_a_suivre():
+    stats = {
+        "s.compteur": _stat(),
+        "s.appareil": _stat(),
+        "s.groupe": _stat(),
+        "s.vide": _stat(),
+        "s.cout": _stat(False),
+        "s.masquee": _stat(),
+        "s.zoe": _stat(),
+        "s.eclair": _stat(),
+        "s.abc": _stat(),
+    }
+    document = {
+        "compteurs": [{"id": "c", "stat_energie": "s.compteur", "stat_cout": "s.cout"}],
+        "appareils": [{"id": "a", "nom": "A", "stat_energie": "s.appareil"}],
+        "groupes": [
+            {"id": "g", "nom": "G", "stat_energie": "s.groupe", "membres": []},
+            {"id": "v", "nom": "V", "stat_energie": "s.vide", "membres": []},
+            {"id": "w", "nom": "W", "stat_energie": None, "membres": []},
+        ],
+        "masquees": ["s.masquee", "s.absente"],
+    }
+    noms = {"s.zoe": "Zoé", "s.eclair": "Éclair", "s.masquee": "Cachée"}
+    a_suivre, masquees = mesures_a_suivre(stats, document, noms)
+    assert a_suivre == [
+        {"statistic_id": "s.eclair", "nom": "Éclair"},
+        {"statistic_id": "s.abc", "nom": "s.abc"},
+        {"statistic_id": "s.zoe", "nom": "Zoé"},
+    ]
+    assert masquees == [{"statistic_id": "s.masquee", "nom": "Cachée"}]

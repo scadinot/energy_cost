@@ -6,6 +6,40 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.4.0] - 2026-12-02
+
+**Faites une sauvegarde de Home Assistant avant de mettre à jour.** La configuration change de forme et ne se défait pas : revenir en 0.3.x demande de restaurer cette sauvegarde.
+
+### Ajouté
+
+- Écran **Configuration** du panneau : c'est désormais le seul configurateur de l'extension.
+  - Les groupes sont des colonnes : « Appareils seuls », un groupe par colonne, puis une zone « Nouveau groupe ». Glisser un appareil vers une colonne le change de groupe ; la carte reste à sa place, grisée, pendant l'enregistrement et revient en cas d'erreur.
+  - Bandeau **Nouvelles mesures** (administrateur) : les mesures en kWh de HA pas encore suivies. « Suivre » crée un appareil, « Masquer » retire la mesure de la liste, « Voir les masquées » la réaffiche. Une mesure peut aussi être glissée dans un groupe.
+  - Fiches de compteur, d'appareil, de groupe et de réglages (abonnement, plafond), avec suppression confirmée. Une erreur s'affiche sous le champ concerné.
+  - Un groupe vide (sans compteur ni membre) est gardé et affiché, avec une pastille neutre. Le calcul l'ignore.
+  - Sur téléphone, pas de glisser : on passe par les fiches et par les boutons « Suivre » et « Masquer ».
+  - Hors administrateur, l'écran est en lecture seule : aucune fiche ne s'ouvre.
+- Une modification est prise en compte tout de suite, sans recharger l'extension ni le panneau.
+
+### Modifié
+
+- La configuration est un seul document dans les options de l'entrée (compteurs, appareils, groupes, abonnement, plafond, mesures masquées). Les identifiants existants sont gardés.
+- La page de l'intégration, dans Paramètres, ne montre plus que l'entrée. L'assistant d'installation écrit le document et renvoie au panneau pour la suite.
+- Un appareil ou un groupe ne peut plus reprendre l'index ou la statistique de coût d'un compteur de la maison.
+
+### Retiré
+
+- Les sous-entrées « compteur », « appareil » et « groupe » de la page Paramètres.
+- Le bouton « Configurer » (options) : abonnement et plafond se règlent dans l'écran Configuration.
+- Le lien « Modifier dans Paramètres » de l'écran Configuration.
+- Le refus d'un groupe sans membre : un groupe vide est maintenant permis.
+
+### Migration
+
+- À la mise à jour, l'entrée passe en version 2 : les sous-entrées et les options sont remplacées par le document, puis les sous-entrées sont retirées. Les membres disparus d'un groupe sont écartés ; les groupes devenus vides sont gardés.
+- L'ancienne forme est gardée en copie dans les données de l'entrée (`avant_0_4`).
+- Il n'y a pas de retour en arrière par l'interface : une 0.3.x refuse une entrée en version 2. Pour revenir en 0.3.x, restaurez la sauvegarde faite avant la mise à jour.
+
 ## [0.3.2] - 2026-12-02
 
 Corrections issues de la relecture complète du code (PR #1).

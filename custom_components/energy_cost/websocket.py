@@ -11,8 +11,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .calcul import Mesure, calculer_jour, calculer_mois
-from .configuration import decrire_configuration
+from .configuration import decrire_configuration, mesures_a_suivre
 from .const import DOMAIN
+from .regles import lire_statistiques
 from .sources import (
     debut_historique,
     derniere_heure_compilee,
@@ -203,8 +204,11 @@ async def async_mois(hass: HomeAssistant, data: EnergyCostData, annee: int, mois
     return resultat
 
 
-async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict:
-    """Ce que le calcul utilise, avec la dernière mesure et le prix de chaque ligne."""
+async def async_configuration(hass: HomeAssistant, data: EnergyCostData, admin: bool) -> dict:
+    """Ce que le calcul utilise, avec la dernière mesure et le prix de chaque ligne.
+
+    Hors administrateur, les listes `a_suivre` et `masquees` sont vides.
+    """
     stats = [c.stat_energie for c in data.compteurs]
     stats += [a.stat_energie for a in data.appareils]
     stats += [g.stat_energie for g in data.groupes if g.stat_energie]
@@ -212,6 +216,16 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
     dernieres = await lire_dernieres(hass, stats)
     maintenant = dt_util.now()
     prix = await lire_prix_compteurs(hass, data.compteurs, maintenant)
+    # Les mesures à suivre et masquées ne servent qu'à l'administrateur.
+    a_suivre: list[dict] = []
+    masquees: list[dict] = []
+    if admin:
+        statistiques = await lire_statistiques(hass)
+        noms: dict[str, str | None] = {}
+        for sid, meta in statistiques.items():
+            etat = hass.states.get(sid)
+            noms[sid] = (etat.attributes.get("friendly_name") if etat else None) or meta.get("name")
+        a_suivre, masquees = mesures_a_suivre(statistiques, data.document, noms)
     return decrire_configuration(
         data.compteurs,
         data.appareils,
@@ -222,6 +236,9 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
         reference,
         prix,
         maintenant,
+        groupes_vides=data.groupes_vides,
+        a_suivre=a_suivre,
+        masquees=masquees,
     )
 
 
@@ -284,7 +301,9 @@ async def ws_configuration(
     if data is None:
         connection.send_error(msg["id"], "not_loaded", "Energy Cost n'est pas chargé")
         return
-    connection.send_result(msg["id"], await async_configuration(hass, data))
+    connection.send_result(
+        msg["id"], await async_configuration(hass, data, connection.user.is_admin)
+    )
 
 
 @callback
@@ -296,4 +315,8 @@ def async_enregistrer(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_jour)
     websocket_api.async_register_command(hass, ws_mois)
     websocket_api.async_register_command(hass, ws_configuration)
+    from .ecriture import COMMANDES
+
+    for commande in COMMANDES:
+        websocket_api.async_register_command(hass, commande)
     domaine[CLE_ENREGISTRE] = True

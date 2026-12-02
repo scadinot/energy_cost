@@ -1,0 +1,297 @@
+{
+ "options": {},
+ "sous_entrees": [
+  {
+   "type": "compteur",
+   "id": "01M8MHC764Y40WG7D7AZ2HV3WM",
+   "titre": "Base",
+   "donnees": {
+    "stat_energie": "sensor.tele_index_option_base",
+    "stat_cout": "sensor.tele_index_option_base_cost",
+    "periode": "base"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC76424GZTP70P74FFZ14",
+   "titre": "Bleu HC",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_creuses_jours_bleus",
+    "stat_cout": "sensor.tele_heures_creuses_jours_bleus_cost",
+    "periode": "bleu_hc"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC764VN6H45BQTGQ9SFVF",
+   "titre": "Bleu HP",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_pleines_jours_bleus",
+    "stat_cout": "sensor.tele_heures_pleines_jours_bleus_cost",
+    "periode": "bleu_hp"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC764GP6RJQDHBFM2HSPE",
+   "titre": "Blanc HC",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_creuses_jours_blancs",
+    "stat_cout": "sensor.tele_heures_creuses_jours_blancs_cost",
+    "periode": "blanc_hc"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC764KGD7MEV214KWGNR8",
+   "titre": "Blanc HP",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_pleines_jours_blancs",
+    "stat_cout": "sensor.tele_heures_pleines_jours_blancs_cost",
+    "periode": "blanc_hp"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC764CJCTEE3BD3RX21FN",
+   "titre": "Rouge HC",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_creuses_jours_rouges",
+    "stat_cout": "sensor.tele_heures_creuses_jours_rouges_cost",
+    "periode": "rouge_hc"
+   }
+  },
+  {
+   "type": "compteur",
+   "id": "01M8MHC764SA1AHBY66TD8JSYG",
+   "titre": "Rouge HP",
+   "donnees": {
+    "stat_energie": "sensor.tele_heures_pleines_jours_rouges",
+    "stat_cout": "sensor.tele_heures_pleines_jours_rouges_cost",
+    "periode": "rouge_hp"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MM6GHE2W9N0QPB0HJZ6G03",
+   "titre": "Écran Samsung Odyssey",
+   "donnees": {
+    "nom": "Écran Samsung Odyssey",
+    "stat_energie": "sensor.shelly_plug_8_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8Q8Y7WDKHR6K5NC8C63QTNG",
+   "titre": "PC Ryzen",
+   "donnees": {
+    "nom": "PC Ryzen",
+    "stat_energie": "sensor.shelly_plug_9_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKM8X1Q7F5C8CC6JSCF2HF",
+   "titre": "DESU",
+   "donnees": {
+    "nom": "DESU",
+    "stat_energie": "sensor.shelly_em_4_channel_1_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKM8V76DJ14RY2PY42HSQ8",
+   "titre": "PAC air",
+   "donnees": {
+    "nom": "PAC air",
+    "stat_energie": "sensor.shelly_em_4_channel_2_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKM8S67WKVFN6AW9DYMK9H",
+   "titre": "PAC eau",
+   "donnees": {
+    "nom": "PAC eau",
+    "stat_energie": "sensor.shelly_em_3_channel_2_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGS99VS4VMQNFFEWTE1NT",
+   "titre": "Pompe de filtration",
+   "donnees": {
+    "nom": "Pompe de filtration",
+    "stat_energie": "sensor.filtration_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKRT78YJT0Y9N0TF3G2YD6",
+   "titre": "Surpresseur",
+   "donnees": {
+    "nom": "Surpresseur",
+    "stat_energie": "sensor.surpresseur_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKTC9FFQ913PRN5M4Y48QD",
+   "titre": "Traitement chlore",
+   "donnees": {
+    "nom": "Traitement chlore",
+    "stat_energie": "sensor.traitement_chlore_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKTCB5B80FMG3T169QYQ4W",
+   "titre": "Traitement pH",
+   "donnees": {
+    "nom": "Traitement pH",
+    "stat_energie": "sensor.traitement_ph_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGEPA3VWF4Z2AGXE7YZ4T",
+   "titre": "Congélateur",
+   "donnees": {
+    "nom": "Congélateur",
+    "stat_energie": "sensor.shellyplug_s_0d23b1_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHH4G2ZTDW3340KTJ1BCQS",
+   "titre": "Freebox",
+   "donnees": {
+    "nom": "Freebox",
+    "stat_energie": "sensor.shelly_freebox_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKWZV9DJGFRCE8CXQZEJRW",
+   "titre": "Imprimante 3D BambuLab",
+   "donnees": {
+    "nom": "Imprimante 3D BambuLab",
+    "stat_energie": "sensor.shelly_plus_plug_15_switch_0_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGSAG021Z2X7HRQ7H149E",
+   "titre": "IRVE",
+   "donnees": {
+    "nom": "IRVE",
+    "stat_energie": "sensor.shelly_em_2_channel_1_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGSEBBQC214Q51DZ16K35",
+   "titre": "Lave-linge",
+   "donnees": {
+    "nom": "Lave-linge",
+    "stat_energie": "sensor.shelly_plug_12_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGSCBG1MD7NSBYE5GF70W",
+   "titre": "Lave-vaisselle",
+   "donnees": {
+    "nom": "Lave-vaisselle",
+    "stat_energie": "sensor.lave_vaisselle_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHH4HYWPPNH6WBT64EH9TE",
+   "titre": "NUC",
+   "donnees": {
+    "nom": "NUC",
+    "stat_energie": "sensor.shellyplug_s_b4cfdd_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHH4NKWE2Q6DR5E4E1HWWF",
+   "titre": "Pompe de relevage",
+   "donnees": {
+    "nom": "Pompe de relevage",
+    "stat_energie": "sensor.shelly_em_2_channel_2_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHH4KJMRR9RC6GHZ0ARY50",
+   "titre": "QNAP",
+   "donnees": {
+    "nom": "QNAP",
+    "stat_energie": "sensor.shellyplug_s_a32fce_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKR69P3DQ9WYEBNW1NJN9E",
+   "titre": "Réfrigérateur",
+   "donnees": {
+    "nom": "Réfrigérateur",
+    "stat_energie": "sensor.shellyplug_s_a33046_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MHGSG7K1BTW5PCME64DZCB",
+   "titre": "Sèche-linge",
+   "donnees": {
+    "nom": "Sèche-linge",
+    "stat_energie": "sensor.shelly_plug_13_energy"
+   }
+  },
+  {
+   "type": "appareil",
+   "id": "01M8MKZNPV3NZN2KEESCHDY2YG",
+   "titre": "Tondeuse Harry",
+   "donnees": {
+    "nom": "Tondeuse Harry",
+    "stat_energie": "sensor.shellyplug_s_ab905b_energy"
+   }
+  },
+  {
+   "type": "groupe",
+   "id": "01M8Q4JQDVNGEJJ5A2JJ0HWGPW",
+   "titre": "Informatique",
+   "donnees": {
+    "nom": "Informatique",
+    "stat_energie": "sensor.ryzen_energy",
+    "membres": [
+     "01M8MM6GHE2W9N0QPB0HJZ6G03",
+     "01M8Q8Y7WDKHR6K5NC8C63QTNG"
+    ],
+    "nom_reste": "Autres"
+   }
+  },
+  {
+   "type": "groupe",
+   "id": "01M8Q4K0N6RDPK23BEZ0JWNJF1",
+   "titre": "Piscine",
+   "donnees": {
+    "nom": "Piscine",
+    "stat_energie": "sensor.shelly_em_3_channel_1_energy",
+    "membres": [
+     "01M8MKM8X1Q7F5C8CC6JSCF2HF",
+     "01M8MKM8V76DJ14RY2PY42HSQ8",
+     "01M8MKM8S67WKVFN6AW9DYMK9H",
+     "01M8MHGS99VS4VMQNFFEWTE1NT",
+     "01M8MKRT78YJT0Y9N0TF3G2YD6",
+     "01M8MKTC9FFQ913PRN5M4Y48QD",
+     "01M8MKTCB5B80FMG3T169QYQ4W"
+    ],
+    "nom_reste": "Autres"
+   }
+  }
+ ]
+}

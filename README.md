@@ -2,7 +2,7 @@
 
 Extension Home Assistant qui montre, jour par jour et heure par heure, **combien consomme et combien coûte la maison**, et **combien coûte chaque appareil** : borne de recharge, piscine, lave-linge, PC, NAS…
 
-Le tableau Énergie de Home Assistant donne le coût de la maison, mais pas le coût de chaque appareil, ni une lecture jour par jour en euros. Energy Cost ajoute un panneau dans la barre latérale avec deux écrans, Jour et Mois. Il calcule sur tout l'historique des statistiques longue durée, sans rien enregistrer de nouveau.
+Le tableau Énergie de Home Assistant donne le coût de la maison, mais pas le coût de chaque appareil, ni une lecture jour par jour en euros. Energy Cost ajoute un panneau dans la barre latérale avec trois écrans : Jour, Mois et Configuration. Il calcule sur tout l'historique des statistiques longue durée, sans rien enregistrer de nouveau.
 
 ## Table des matières
 
@@ -32,18 +32,18 @@ Le panneau **Energy Cost** s'ouvre sur la journée en cours, jusqu'à la derniè
 - pour le mois en cours, une projection de fin de mois. Pour tout mois, une comparaison avec le même mois de l'année précédente, au tarif de l'époque ;
 - un filtre « Maison entière » ou un appareil : le relevé montre alors cet appareil.
 
-**L'écran Configuration** montre ce que le calcul utilise, en arborescence :
+**L'écran Configuration** est le seul endroit où l'on règle l'extension (voir [Configuration](#configuration)). Il montre ce que le calcul utilise :
 
 - un résumé, par exemple « 7 compteurs · 2 groupes · 19 appareils · ⚠ 2 mesures muettes » ;
-- les compteurs de la maison, dans l'ordre des périodes, avec leur statistique et le prix du kWh tel que HA l'a compté (dernier jour où la période a servi), puis l'abonnement et le plafond de saut ;
-- les groupes, chacun suivi de ses membres et de la règle de son reste ;
-- les appareils qui ne sont dans aucun groupe.
+- la carte **Maison** : les compteurs, dans l'ordre des périodes, avec leur statistique et le prix du kWh tel que HA l'a compté (dernier jour où la période a servi), puis l'abonnement et le plafond de saut ;
+- les mesures en kWh pas encore suivies (**Nouvelles mesures**, pour un administrateur seulement) ;
+- les appareils qui ne sont dans aucun groupe, puis un groupe par colonne, avec ses membres et la règle de son reste.
 
-Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison (sur l'heure actuelle pour les compteurs de la maison), ou « jamais mesuré ». L'écran ne sert qu'à lire : le lien « Modifier dans Paramètres » ouvre la page de l'intégration.
+Chaque ligne indique l'état de sa mesure : « à jour », « muet depuis le… » quand sa dernière mesure a plus de 3 h de retard sur la maison (sur l'heure actuelle pour les compteurs de la maison), ou « jamais mesuré ». Un administrateur y modifie la configuration ; les autres utilisateurs la voient en lecture seule.
 
 Sur téléphone, le contenu s'empile et la légende des périodes passe au-dessus du graphique.
 
-L'extension **ne fait que lire** : elle n'écrit ni statistique, ni entité, ni réglage.
+L'extension **ne fait que lire** les statistiques : elle n'en écrit aucune et ne crée aucune entité. Elle ne garde que sa propre configuration.
 
 ## Installation
 
@@ -65,39 +65,69 @@ Une seule instance est possible (`single_config_entry`).
 
 ## Configuration
 
-Toute la configuration se fait dans l'extension. Elle ne lit pas la configuration du tableau Énergie.
+Toute la configuration se fait dans l'écran **Configuration** du panneau Energy Cost. Elle ne lit pas la configuration du tableau Énergie. La page de l'intégration, dans Paramètres › Appareils et services, ne montre plus que l'entrée : plus de compteurs, d'appareils ni de groupes à cet endroit, et plus de bouton « Configurer ».
+
+> **Avant de passer en 0.4.0, faites une sauvegarde de Home Assistant.** La mise à jour change la forme de la configuration et ne se défait pas : revenir en 0.3.x demande de restaurer cette sauvegarde. Une 0.3.x refuse la configuration de la 0.4.0.
+
+À la mise à jour, la configuration de la 0.3.x est reprise toute seule : compteurs, appareils, groupes, abonnement et plafond, avec leurs identifiants. L'ancienne forme est gardée en copie dans les données de l'entrée (clé `avant_0_4`), au cas où il faudrait la reconstruire à la main.
+
+Seul un **administrateur** modifie la configuration ; lui seul voit aussi le bandeau **Nouvelles mesures** et « Voir les masquées ». Les autres utilisateurs voient les colonnes et la carte **Maison** en consultation seule, avec la mention « Consultation seule : seul un administrateur peut modifier la configuration. » : ni poignées, ni boutons d'ajout, et aucune fiche ne s'ouvre.
 
 ### Compteurs de la maison
 
-L'assistant propose, cochées, les statistiques d'énergie qui ont une statistique de coût jumelle (`<index>_cost`). Ce sont les coûts que le tableau Énergie enregistre pour chaque index déclaré avec un prix. Pour chaque ligne gardée, indiquez la **période tarifaire** : Base, Bleu HC, Bleu HP, Blanc HC, Blanc HP, Rouge HC ou Rouge HP. Pour les index de la téléinfo, la période est devinée d'après leur nom.
+Les compteurs sont dans la carte **Maison** : « Ouvrir » la déplie, chaque compteur ouvre sa fiche, et « Ajouter un compteur » en crée un. Pour chaque compteur, indiquez :
+
+- la **période tarifaire** : Base, Bleu HC, Bleu HP, Blanc HC, Blanc HP, Rouge HC ou Rouge HP ;
+- sa **statistique d'énergie** (en kWh, avec somme) ;
+- sa **statistique de coût** (total en euros, avec somme), facultative. Laissée vide, elle prend `<index>_cost` seulement si cette statistique existe et est un coût en euros. Sans statistique de coût, les heures de ce compteur ont un prix inconnu, affiché « — ».
+
+À l'installation, l'assistant propose, cochées, les statistiques d'énergie qui ont une statistique de coût jumelle (`<index>_cost`). Ce sont les coûts que le tableau Énergie enregistre pour chaque index déclaré avec un prix. Pour les index de la téléinfo, la période est devinée d'après leur nom. Ensuite, tout se poursuit dans le panneau.
 
 Chez un abonné Tempo qui était en Base avant, on garde les sept index : celui de Base et les six de Tempo. Ils se succèdent sans se chevaucher, et l'extension les additionne.
 
-Un compteur s'ajoute, se modifie ou se supprime ensuite sur la carte de l'intégration (**Ajouter un compteur de la maison**). Sa statistique de coût est facultative. Laissée vide, elle prend `<index>_cost` si cette statistique existe. Sans statistique de coût, les heures de ce compteur ont un prix inconnu, affiché « — ».
-
 ### Appareils
 
-Les appareils s'ajoutent un par un (**Ajouter un appareil**). Chacun a un nom et une statistique d'énergie, par exemple celle d'une prise ou d'une pince Shelly. Une même statistique ne peut servir qu'à un seul appareil.
+Un appareil a un nom et une statistique d'énergie, par exemple celle d'une prise ou d'une pince Shelly. Une même statistique ne peut servir qu'à un seul appareil.
+
+Le bandeau **Nouvelles mesures**, affiché à un administrateur seulement, liste les mesures en kWh de Home Assistant que l'extension ne suit pas encore :
+
+- **Suivre** crée un appareil seul, nommé d'après la mesure ;
+- **Masquer** la retire de la liste ; « Voir les masquées » les retrouve, avec « Réafficher » ;
+- on peut aussi la glisser dans la colonne d'un groupe : l'appareil est créé directement dans ce groupe.
+
+Un clic sur la carte d'un appareil ouvre sa **fiche** : nom, mesure d'énergie, groupe, « Supprimer » (avec confirmation) et « Enregistrer ». Une erreur s'affiche sous le champ concerné.
 
 ### Groupes
 
-Quand un compteur en englobe d'autres, déclarez-le comme groupe (**Ajouter un groupe**) plutôt que comme appareil, sinon les appareils qu'il contient sont comptés deux fois. Un groupe a :
+Quand un compteur en englobe d'autres, déclarez-le comme groupe plutôt que comme appareil, sinon les appareils qu'il contient sont comptés deux fois. Un groupe a :
 
 - un nom ;
 - un compteur, facultatif : celui qui mesure tout le groupe ;
-- ses membres, choisis parmi les appareils déjà ajoutés. Un appareil n'appartient qu'à un seul groupe ;
+- ses membres, choisis parmi les appareils. Un appareil n'appartient qu'à un seul groupe ;
 - un nom pour son reste, facultatif (« Autres » par défaut) : ce que le compteur mesure en plus des membres.
 
 Exemple : la prise « Informatique » alimente le PC et l'écran, et l'écran a sa propre prise. Le groupe Informatique a pour compteur la prise Informatique, pour membre l'écran, et pour reste « PC Ryzen ».
 
-Avec un compteur, le groupe vaut à chaque heure le plus grand du compteur et de la somme de ses membres, et le reste la différence, jamais négative. Sans compteur, ou quand son compteur ne mesure rien ce jour-là, le groupe vaut la somme de ses membres. Dans le panneau, un groupe s'affiche sur une ligne qui se déplie sur ses membres et son reste.
+Avec un compteur, le groupe vaut à chaque heure le plus grand du compteur et de la somme de ses membres, et le reste la différence, jamais négative. Sans compteur, ou quand son compteur ne mesure rien ce jour-là, le groupe vaut la somme de ses membres. Dans les écrans Jour et Mois, un groupe s'affiche sur une ligne qui se déplie sur ses membres et son reste.
 
-### Options
+Dans l'écran Configuration, chaque groupe est une colonne, après la colonne « Appareils seuls » :
+
+- **Glisser-déposer** : glissez un appareil vers une autre colonne pour le changer de groupe. Déposé sur « Nouveau groupe », il y crée un groupe dont la fiche s'ouvre pour le nommer. La carte reste à sa nouvelle place, grisée, pendant l'enregistrement ; en cas d'erreur, elle revient et le message s'affiche.
+- Un clic sur le titre d'une colonne ouvre la **fiche du groupe** : nom, compteur, nom du reste, « Supprimer ». Supprimer un groupe ne supprime pas ses membres : ils redeviennent des appareils seuls.
+- Un **groupe vide** (sans compteur ni membre) est gardé et affiché, avec une pastille neutre, pour y déposer des appareils. Le calcul l'ignore : il n'apparaît pas dans Jour et Mois.
+
+### Sur téléphone
+
+Les colonnes s'empilent et il n'y a pas de glisser. Touchez une carte pour ouvrir sa fiche et y choisir le groupe. Pour une nouvelle mesure, utilisez les boutons **Suivre** et **Masquer**.
+
+### Abonnement et plafond
+
+La ligne abonnement et plafond de la carte Maison ouvre sa propre fiche.
 
 - **Abonnement** : montant en € par an. Il est affiché ramené au jour sous le total de la maison, et au mois dans l'écran Mois. Laissé vide, la ligne affiche « à saisir ».
 - **Plafond de saut de compteur** : 15 kWh en une heure par défaut, au-delà de ce qu'un abonnement de 12 kVA peut tirer. Une variation horaire plus grande est écartée comme saut de compteur, avec une mention sur le jour.
 
-Toute modification recharge l'extension et vide son cache de jours calculés.
+Chaque enregistrement est pris en compte tout de suite, sans recharger l'extension ni le panneau. Le cache des jours calculés est vidé ; Jour et Mois relisent leurs données à leur prochain affichage.
 
 ## Le calcul
 

@@ -24,6 +24,7 @@ class Compteur:
     stat_energie: str
     stat_cout: str | None
     periode: str
+    id: str = ""
 
 
 @dataclass(frozen=True)
