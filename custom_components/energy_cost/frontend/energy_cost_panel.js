@@ -465,7 +465,8 @@ class EnergyCostPanel extends HTMLElement {
       if (!this._fiche) return;
       this._fiche.confirmer = action === 'fiche-supprimer';
       this._rendre();
-      this._focaliser(`[role="dialog"] [data-action="${this._fiche.confirmer ? 'fiche-confirmer' : 'fiche-supprimer'}"]`);
+      // À la confirmation, le focus va sur « Annuler » : deux Entrée ne suppriment pas.
+      this._focaliser(`[role="dialog"] [data-action="${this._fiche.confirmer ? 'fiche-annuler' : 'fiche-supprimer'}"]`);
     } else if (action === 'fiche-confirmer') {
       this._supprimerFiche();
     } else if (action === 'fiche-fermer') {
