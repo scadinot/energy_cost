@@ -231,7 +231,7 @@ const STYLE = `
     background: var(--card-background-color); color: inherit; font: inherit; text-align: left; }
   button.carte-app { cursor: pointer; }
   button.carte-app:hover, button.conf-ligne:hover { background: rgba(127,127,127,0.08); }
-  .nom-app { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .nom-app { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
   .carte-app .etat { margin-left: auto; }
   .poignee { color: var(--secondary-text-color); font-size: 16px; letter-spacing: -2px; cursor: grab; }
   :host([occupe]) .carte-app, :host([occupe]) .mesure, :host([occupe]) .poignee { cursor: not-allowed; }

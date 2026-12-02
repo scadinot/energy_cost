@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.4.1] - 2026-12-02
+
+### Corrigé
+
+- Écran Configuration : le nom d'un appareil accompagné d'une alerte longue (« ⚠ muet depuis le … ») s'affichait lettre par lettre, à la verticale. Le nom garde maintenant sa ligne et l'alerte passe en dessous.
+
 ## [0.4.0] - 2026-12-02
 
 **Faites une sauvegarde de Home Assistant avant de mettre à jour.** La configuration change de forme et ne se défait pas : revenir en 0.3.x demande de restaurer cette sauvegarde.
