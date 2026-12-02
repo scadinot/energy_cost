@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta, timezone
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.recorder import get_instance
@@ -96,26 +97,59 @@ async def lire_dernieres(
     return dernieres
 
 
-async def _prix_du_dernier_jour(
-    hass: HomeAssistant, compteurs: list[Compteur], avant: datetime
-) -> dict[str, tuple[float, date, float]]:
-    """Par statistique d'énergie : prix, jour et début du dernier jour servi (60 jours)."""
+class PrixDuJour(NamedTuple):
+    """Prix moyen d'un compteur sur un jour où il a servi."""
+
+    stat_energie: str
+    periode: str
+    debut: float  # début du jour (timestamp)
+    jour: date
+    prix: float
+
+
+async def lire_prix_journaliers(
+    hass: HomeAssistant, compteurs: list[Compteur], debut: datetime, fin: datetime
+) -> list[PrixDuJour]:
+    """Prix de chaque compteur avec coût, jour par jour, sur [debut, fin), en un appel.
+
+    Ordre : compteur par compteur (ordre de la configuration), puis jour par jour.
+    """
     avec_cout = [c for c in compteurs if c.stat_cout]
     ids = {c.stat_energie for c in avec_cout} | {c.stat_cout for c in avec_cout}
-    lignes = await _pendant(hass, avant - timedelta(days=JOURS_REFERENCE), avant, ids, "day")
+    lignes = await _pendant(hass, debut, fin, ids, "day")
     tz = ZoneInfo(hass.config.time_zone)
-    prix: dict[str, tuple[float, date, float]] = {}
+    prix = []
     for compteur in avec_cout:
         cout = _en_serie(lignes.get(compteur.stat_cout, []))
-        for debut, kwh in _en_serie(lignes.get(compteur.stat_energie, [])).items():
-            eur = cout.get(debut)
+        energie = _en_serie(lignes.get(compteur.stat_energie, []))
+        for t in sorted(energie):
+            kwh, eur = energie[t], cout.get(t)
             if kwh <= KWH_MINIMUM_REFERENCE or eur is None:
                 continue
-            connu = prix.get(compteur.stat_energie)
-            if connu is None or debut > connu[2]:
-                jour = datetime.fromtimestamp(debut, tz).date()
-                prix[compteur.stat_energie] = (eur / kwh, jour, debut)
+            jour = datetime.fromtimestamp(t, tz).date()
+            prix.append(PrixDuJour(compteur.stat_energie, compteur.periode, t, jour, eur / kwh))
     return prix
+
+
+def _plus_recents(
+    historique: list[PrixDuJour], avant: datetime, cle
+) -> dict[str, tuple[float, date]]:
+    """Le prix le plus récent par clé, parmi les 60 jours qui précèdent `avant`."""
+    t1 = avant.timestamp()
+    t0 = (avant - timedelta(days=JOURS_REFERENCE)).timestamp()
+    choisis: dict[str, PrixDuJour] = {}
+    for ligne in historique:
+        if not t0 <= ligne.debut < t1:
+            continue
+        connu = choisis.get(cle(ligne))
+        if connu is None or ligne.debut > connu.debut:
+            choisis[cle(ligne)] = ligne
+    return {k: (ligne.prix, ligne.jour) for k, ligne in choisis.items()}
+
+
+def references_avant(historique: list[PrixDuJour], avant: datetime) -> PrixReference:
+    """Prix de chaque période au dernier jour des 60 précédant `avant` où elle a servi."""
+    return _plus_recents(historique, avant, lambda ligne: ligne.periode)
 
 
 async def lire_prix_compteurs(
@@ -125,24 +159,20 @@ async def lire_prix_compteurs(
 
     Un compteur sans statistique de coût, ou qui n'a pas servi, est absent.
     """
-    prix = await _prix_du_dernier_jour(hass, compteurs, avant)
-    return {stat: (valeur, jour) for stat, (valeur, jour, _) in prix.items()}
+    historique = await lire_prix_journaliers(
+        hass, compteurs, avant - timedelta(days=JOURS_REFERENCE), avant
+    )
+    return _plus_recents(historique, avant, lambda ligne: ligne.stat_energie)
 
 
 async def lire_references(
     hass: HomeAssistant, compteurs: list[Compteur], avant: datetime
 ) -> PrixReference:
     """Prix de chaque période au dernier jour des 60 précédents où elle a servi."""
-    par_compteur = await _prix_du_dernier_jour(hass, compteurs, avant)
-    references: dict[str, tuple[float, date, float]] = {}
-    for compteur in compteurs:
-        connu = par_compteur.get(compteur.stat_energie)
-        if connu is None:
-            continue
-        actuel = references.get(compteur.periode)
-        if actuel is None or connu[2] > actuel[2]:
-            references[compteur.periode] = connu
-    return {periode: (prix, jour) for periode, (prix, jour, _) in references.items()}
+    historique = await lire_prix_journaliers(
+        hass, compteurs, avant - timedelta(days=JOURS_REFERENCE), avant
+    )
+    return references_avant(historique, avant)
 
 
 async def derniere_heure_compilee(

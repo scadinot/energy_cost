@@ -197,3 +197,20 @@ async def test_prix_par_compteur(hass: HomeAssistant, recorder_mock) -> None:
     assert prix[autre] == (pytest.approx(0.6468), date(2026, 11, 21))
     assert sans_cout not in prix
     assert sans_cout not in appels[0]
+
+
+def test_references_avant():
+    from custom_components.energy_cost.sources import PrixDuJour, references_avant
+
+    def ligne(j, prix, periode="rouge_hp", stat=ROUGE_HP):
+        debut = datetime(2026, 11, j, tzinfo=PARIS)
+        return PrixDuJour(stat, periode, debut.timestamp(), debut.date(), prix)
+
+    historique = [ligne(20, 0.60), ligne(24, 0.65), ligne(26, 0.70), ligne(22, 0.17, "blanc_hp")]
+    avant = datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    assert references_avant(historique, avant) == {
+        "rouge_hp": (0.65, date(2026, 11, 24)),
+        "blanc_hp": (0.17, date(2026, 11, 22)),
+    }
+    # Au-delà de 60 jours, un prix n'est plus repris.
+    assert references_avant(historique, datetime(2027, 1, 30, tzinfo=PARIS)) == {}

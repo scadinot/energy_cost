@@ -477,12 +477,16 @@ def _totaux_periodes(
             cout = couts.get(compteur.stat_energie) if compteur.stat_cout else None
             for t in instants:
                 k = energie[compteur.stat_energie].get(t, 0.0)
-                if k <= 0:
+                eur = None if cout is None else cout.get(t)
+                # Un coût peut tomber dans une heure où l'index n'a pas bougé
+                # (statistiques arrondies) : il compte, comme dans la maison.
+                if k <= 0 and not eur:
                     continue
-                kwh += k
-                valeurs.append((k, None if cout is None else cout.get(t)))
-        if kwh > 0:
-            periodes.append({"periode": periode, "kwh": kwh, "eur": _somme(valeurs)})
+                kwh += max(k, 0.0)
+                valeurs.append((max(k, 0.0), eur))
+        total = _somme(valeurs)
+        if kwh > 0 or total:
+            periodes.append({"periode": periode, "kwh": kwh, "eur": total})
     return periodes
 
 
