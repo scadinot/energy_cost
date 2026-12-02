@@ -180,6 +180,9 @@ ECR_ECHAPPE = _config_ecriture(
 )
 DEPOSER_NUC_INFO = [["deposer", "appareil:nuc", "info"]]
 ENREGISTRER = ["clic", "fiche-enregistrer", None]
+SUIVRE_SHELLY = ["clic", "suivre", "sensor.shelly_plug_10_energy"]
+SUIVRE_RETENU = {"energy_cost/appareil/enregistrer": {"retenue": {"config": ECR_SUIVI, "id": "a1"}}}
+MSG_OCCUPE = "Enregistrement en cours…"
 
 SCENARIOS_ECRITURE = [
     {"nom": "ecrDeplacer", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
@@ -274,6 +277,17 @@ SCENARIOS_ECRITURE = [
          "energy_cost/appareil/enregistrer": {"config": ECR_SUIVI, "id": "a1"},
          "energy_cost/masquer": {"config": ECR, "id": "sensor.vieux_energy"},
      }},
+    # Écriture en cours (réponse retenue jusqu'à « liberer ») : les autres gestes sont refusés.
+    {"nom": "ecrOccupeGlisser", "donnees": "ecr", "admin": True, "etapes": [
+        SUIVRE_SHELLY, ["glisser", "appareil:nuc"], ["deposer", "appareil:nuc", "info"],
+        ["clic", "fiche-appareil", "nuc"], ["photo", "fiche"], ["liberer"]],
+     "ecritures": SUIVRE_RETENU},
+    {"nom": "ecrOccupeGeste", "donnees": "ecr", "admin": True, "etapes": [
+        SUIVRE_SHELLY, ["clic", "reafficher", "sensor.vieux_energy"], ["photo", "geste"], ["liberer"]],
+     "ecritures": {**SUIVRE_RETENU, "energy_cost/masquer": {"config": ECR, "id": "sensor.vieux_energy"}}},
+    {"nom": "ecrOccupeFiche", "donnees": "ecr", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ENREGISTRER, ENREGISTRER, ["photo", "fiche"], ["liberer"]],
+     "ecritures": {"energy_cost/appareil/enregistrer": {"retenue": {"config": ECR, "id": "nuc"}}}},
 ]
 
 
@@ -981,3 +995,47 @@ def test_ecritures_conformes_aux_schemas(rendu):
         schemas["energy_cost/deplacer"](
             {"id": 1, "type": "energy_cost/deplacer", "appareil": "nuc", "groupe": None, "en_trop": 1}
         )
+
+
+SUIVRE = {"type": "energy_cost/appareil/enregistrer", "nom": "Shelly_Plug_10 Énergie",
+          "stat_energie": "sensor.shelly_plug_10_energy", "groupe": None}
+
+
+def test_occupe_glisser_et_fiche_refuses_avec_message(rendu):
+    """Pendant un enregistrement : ni glisser, ni dépôt, ni fiche ; l'avis le dit."""
+    r = rendu["ecrOccupeGlisser"]
+    assert _ecritures(r) == [SUIVRE]
+    assert r["glisse"] == {}
+    assert r["occupePendant"] == [True]
+    pendant = r["photos"]["fiche"]
+    assert 'role="dialog"' not in pendant
+    assert _alerte(pendant) == MSG_OCCUPE
+    # Après la réponse : ni avis ni marqueur, la mesure suivie est un appareil seul.
+    assert MSG_OCCUPE not in r["html"] and r["occupe"] is False
+    assert "Shelly_Plug_10 Énergie" in _cartes(_colonnes(r["html"])["seuls"])
+
+
+def test_occupe_geste_refuse_avec_message(rendu):
+    r = rendu["ecrOccupeGeste"]
+    assert _ecritures(r) == [SUIVRE]
+    assert _alerte(r["photos"]["geste"]) == MSG_OCCUPE
+    assert MSG_OCCUPE not in r["html"] and r["occupe"] is False
+
+
+def test_occupe_second_enregistrement_de_fiche(rendu):
+    """Second « Enregistrer » pendant l'appel : refusé, avis en tête de la fiche."""
+    r = rendu["ecrOccupeFiche"]
+    assert len(_ecritures(r)) == 1
+    assert r["occupePendant"] == [True]
+    assert _alerte(_fiche(r["photos"]["fiche"])) == MSG_OCCUPE
+    assert 'role="dialog"' not in r["html"] and r["occupe"] is False
+
+
+def test_curseur_interdit_pendant_l_enregistrement(rendu):
+    """Hôte marqué `occupe` : curseur « interdit » sur les cartes et les poignées."""
+    style = re.search(r"<style>(.*?)</style>", rendu["config"]["html"], re.S).group(1)
+    regle = re.search(r"([^{}]*)\{\s*cursor: not-allowed;\s*\}", style)
+    assert regle
+    selecteurs = [s.strip() for s in regle.group(1).split(",")]
+    for cible in (".carte-app", ".mesure", ".poignee"):
+        assert f":host([occupe]) {cible}" in selecteurs

@@ -16,7 +16,12 @@ class FakeRoot {
 }
 class FakeHTMLElement {
   attachShadow() { this.shadowRoot = new FakeRoot(); return this.shadowRoot; }
-  toggleAttribute() {}
+  // Attributs de l'hôte (narrow, occupe…) relevés pour les tests.
+  toggleAttribute(nom, force) {
+    this.attributs = this.attributs || {};
+    this.attributs[nom] = force === undefined ? !this.attributs[nom] : !!force;
+    return this.attributs[nom];
+  }
 }
 const registry = {};
 globalThis.HTMLElement = FakeHTMLElement;
@@ -225,19 +230,24 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
   // Écran Configuration : un scénario = données, droits, largeur, clics après l'ouverture,
   // puis étapes (clic, saisir, deposer, glisser, touche, photo) et réponses des écritures.
   // `ecritures` : type de commande -> réponse ({config, id}, {erreur}, ou {exception} qui
-  // fait échouer l'appel) ; une liste est consommée dans l'ordre.
+  // fait échouer l'appel) ; une liste est consommée dans l'ordre. `{retenue: réponse}` :
+  // l'appel reste en cours jusqu'à l'étape `liberer`.
   for (const sc of donnees.scenariosConfig || []) {
     const conf = donnees[sc.donnees];
     const ecritures = sc.ecritures || {};
     const pendant = []; // écran au moment de chaque écriture
+    const occupePendant = []; // attribut `occupe` de l'hôte au moment de chaque écriture
+    const retenues = [];
     let courant = null;
     const c = await ouvrir((msg) => {
       if (msg.type === 'energy_cost/config') return conf;
       if (!(msg.type in ecritures)) return donnees.jour;
       pendant.push(courant ? courant.el.shadowRoot.innerHTML : '');
+      occupePendant.push(!!(courant && courant.el.attributs && courant.el.attributs.occupe));
       const file = ecritures[msg.type];
       const r = Array.isArray(file) ? file.shift() : file;
       if (r && r.exception) throw { code: 'unknown_error', message: r.exception };
+      if (r && r.retenue) return new Promise((ok) => retenues.push(() => ok(r.retenue)));
       return r;
     }, { admin: !!sc.admin, narrow: !!sc.narrow });
     courant = c;
@@ -254,10 +264,12 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
       else if (genre === 'glisser') glisse = glisser(c.el, a);
       else if (genre === 'touche') toucher(c.el, a);
       else if (genre === 'photo') photos[a] = c.el.shadowRoot.innerHTML;
+      else if (genre === 'liberer') for (const ok of retenues.splice(0)) ok();
       else throw new Error(`étape inconnue : ${genre}`);
       await attendre();
     }
-    result[sc.nom] = { ...etat(c), pendant, photos, glisse };
+    const occupe = !!(c.el.attributs && c.el.attributs.occupe);
+    result[sc.nom] = { ...etat(c), pendant, occupePendant, occupe, photos, glisse };
   }
 
   process.stdout.write(JSON.stringify(result));

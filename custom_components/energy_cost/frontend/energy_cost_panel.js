@@ -27,6 +27,8 @@ const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2
 const NEUTRE = '#b0bec5';
 const NOUVEAU_GROUPE = 'Nouveau groupe';
 const NOM_RESTE = 'Autres';
+// Avis d'une action refusée parce qu'une écriture est en cours.
+const MSG_OCCUPE = 'Enregistrement en cours…';
 // Actions qui ouvrent une fiche : type de fiche (l'identifiant vient de data-valeur).
 const FICHES = {
   'fiche-appareil': 'appareil', 'fiche-groupe': 'groupe', 'nouveau-groupe': 'groupe',
@@ -230,6 +232,7 @@ const STYLE = `
   .nom-app { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .carte-app .etat { margin-left: auto; }
   .poignee { color: var(--secondary-text-color); font-size: 16px; letter-spacing: -2px; cursor: grab; }
+  :host([occupe]) .carte-app, :host([occupe]) .mesure, :host([occupe]) .poignee { cursor: not-allowed; }
   .colonne.nouveau { align-items: center; justify-content: center; min-height: 160px; text-align: center;
     border: 2px dashed var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
   .tete-maison:focus-visible, .carte-app:focus-visible, .tete-colonne:focus-visible, button.conf-ligne:focus-visible,
@@ -778,16 +781,35 @@ class EnergyCostPanel extends HTMLElement {
     return r;
   }
 
-  // Un geste d'écriture à la fois : un second geste pendant un appel est ignoré,
-  // sinon le rétablissement après une erreur rendrait un état faux.
+  // Un geste d'écriture à la fois : un second geste pendant un appel est refusé,
+  // sinon le rétablissement après une erreur rendrait un état faux. L'hôte porte
+  // l'attribut `occupe` pendant l'appel (curseur « interdit » sur les cartes).
+  // Renvoie ce que renvoie `fn`.
   async _geste(fn) {
-    if (this._occupe || !this._estAdmin()) return;
+    if (!this._estAdmin()) return undefined;
+    if (this._occupe) {
+      this._signalerOccupe();
+      return undefined;
+    }
     this._occupe = true;
+    this.toggleAttribute('occupe', true);
     try {
-      await fn();
+      return await fn();
     } finally {
       this._occupe = false;
+      this.toggleAttribute('occupe', false);
+      if (this._erreurEcriture === MSG_OCCUPE) {
+        this._erreurEcriture = null;
+        this._rendre();
+      }
     }
+  }
+
+  // Action refusée pendant un enregistrement : l'avis va dans la fiche ouverte, sinon en tête de l'écran.
+  _signalerOccupe() {
+    if (this._fiche) this._fiche.erreur = { champ: null, message: MSG_OCCUPE };
+    else this._erreurEcriture = MSG_OCCUPE;
+    this._rendre();
   }
 
   // Dépôt d'un appareil (`appareil:<id>`) ou d'une mesure à suivre (`mesure:<sid>`)
@@ -812,7 +834,7 @@ class EnergyCostPanel extends HTMLElement {
     } else {
       return;
     }
-    await this._geste(async () => {
+    const cree = await this._geste(async () => {
       this._erreurEcriture = null;
       let retour = c; // état rendu si l'appel échoue
       let local = deplacerLocalement(c, genre, cle, depot, mesure);
@@ -838,10 +860,13 @@ class EnergyCostPanel extends HTMLElement {
         if (this._config === local) this._config = retour;
         this._erreurEcriture = r.erreur.message;
         this._rendre();
-      } else if (depot === 'nouveau') {
-        this._ouvrirFiche('groupe', r.id); // pour nommer le groupe créé
+        return null;
       }
+      return depot === 'nouveau' ? r.id : null;
     });
+    // Après l'écriture (aucune fiche ne s'ouvre pendant un enregistrement) : la fiche
+    // du groupe créé, pour le nommer.
+    if (cree != null) this._ouvrirFiche('groupe', cree);
   }
 
   async _masquer(sid, masquee) {
@@ -858,9 +883,11 @@ class EnergyCostPanel extends HTMLElement {
 
   /* ------------------------------------------------- glisser-déposer */
 
-  // Seulement pour un administrateur, écran Configuration en largeur normale, sans fiche ouverte.
+  // Seulement pour un administrateur, écran Configuration en largeur normale, sans fiche
+  // ouverte ni enregistrement en cours.
   _peutGlisser() {
-    return this._vue === 'config' && !!this._config && this._estAdmin() && !this._narrow && !this._fiche;
+    return this._vue === 'config' && !!this._config && this._estAdmin() && !this._narrow && !this._fiche
+      && !this._occupe;
   }
 
   _surGlisser(ev) {
@@ -933,9 +960,14 @@ class EnergyCostPanel extends HTMLElement {
     return null;
   }
 
-  // Fiches réservées à l'administrateur ; `retour` : bouton qui reprend le focus.
+  // Fiches réservées à l'administrateur, hors enregistrement en cours ; `retour` : bouton
+  // qui reprend le focus.
   _ouvrirFiche(type, id, retour = null) {
     if (!this._estAdmin() || !this._config || this._vue !== 'config') return;
+    if (this._occupe) {
+      this._signalerOccupe();
+      return;
+    }
     const valeurs = this._valeursFiche(type, id);
     if (!valeurs) return;
     this._erreurEcriture = null;
