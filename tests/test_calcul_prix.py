@@ -121,3 +121,27 @@ def test_compteur_sans_cout_parmi_d_autres():
     assert p.maison_kwh == 3.0
     assert p.prix == pytest.approx(0.15)
     assert p.maison_eur == pytest.approx(0.45)
+
+
+def test_periodes_gardent_le_cout_sans_kwh():
+    """Les périodes additionnées donnent le total de la maison (remarque Copilot PR #1)."""
+    from custom_components.energy_cost.calcul import Mesure, calculer_jour
+
+    heures = heures_du_jour(JOUR, PARIS)
+    a = Compteur("sensor.a", "sensor.a_cost", "bleu_hp")
+    b = Compteur("sensor.b", "sensor.b_cost", "bleu_hc")
+    t, u = heures[10].timestamp(), heures[11].timestamp()
+    mesure = Mesure(
+        series={
+            "sensor.a": {t: 2.0, u: 0.0},
+            "sensor.a_cost": {t: 0.30, u: 0.0},
+            "sensor.b": {t: 0.0, u: 0.0},
+            "sensor.b_cost": {t: 0.02, u: 0.015625},
+        },
+        derniere={},
+    )
+    r = calculer_jour(JOUR, PARIS, [a, b], [], mesure, {}, 15.0, None, None)
+    assert r["maison"]["eur"] == pytest.approx(0.335625)
+    assert sum(p["eur"] for p in r["periodes"]) == pytest.approx(0.335625)
+    hc = next(p for p in r["periodes"] if p["periode"] == "bleu_hc")
+    assert (hc["kwh"], hc["eur"]) == (0.0, pytest.approx(0.035625))

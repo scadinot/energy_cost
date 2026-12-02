@@ -130,7 +130,8 @@ async def test_references(hass: HomeAssistant, recorder_mock) -> None:
         refs = await lire_references(hass, CPT, avant)
     assert refs["rouge_hp"][0] == pytest.approx(0.708)
     assert refs["rouge_hp"][1] == date(2026, 11, 21)
-    assert appels[0] == (avant - timedelta(days=60), avant, "day")
+    # Lecture depuis le début du jour tombant 60 jours avant : agrégat entier.
+    assert appels[0] == (datetime(2026, 9, 26, tzinfo=PARIS), avant, "day")
 
 
 async def test_derniere_heure_compilee(hass: HomeAssistant, recorder_mock) -> None:
@@ -197,3 +198,31 @@ async def test_prix_par_compteur(hass: HomeAssistant, recorder_mock) -> None:
     assert prix[autre] == (pytest.approx(0.6468), date(2026, 11, 21))
     assert sans_cout not in prix
     assert sans_cout not in appels[0]
+
+
+def test_references_avant():
+    from custom_components.energy_cost.sources import PrixDuJour, references_avant
+
+    def ligne(j, prix, periode="rouge_hp", stat=ROUGE_HP):
+        debut = datetime(2026, 11, j, tzinfo=PARIS)
+        return PrixDuJour(stat, periode, debut.timestamp(), debut.date(), prix)
+
+    historique = [ligne(20, 0.60), ligne(24, 0.65), ligne(26, 0.70), ligne(22, 0.17, "blanc_hp")]
+    avant = datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    assert references_avant(historique, avant) == {
+        "rouge_hp": (0.65, date(2026, 11, 24)),
+        "blanc_hp": (0.17, date(2026, 11, 22)),
+    }
+    # Au-delà de 60 jours, un prix n'est plus repris.
+    assert references_avant(historique, datetime(2027, 1, 30, tzinfo=PARIS)) == {}
+
+
+def test_references_avant_garde_le_premier_jour_partiel():
+    """60 jours avant le 25/11 à 6 h tombent le 26/09 à 6 h : l'agrégat du 26/09
+    (début à minuit) reste candidat (remarque Copilot PR #7)."""
+    from custom_components.energy_cost.sources import PrixDuJour, references_avant
+
+    debut = datetime(2026, 9, 26, tzinfo=PARIS)
+    historique = [PrixDuJour(ROUGE_HP, "rouge_hp", debut.timestamp(), debut.date(), 0.65)]
+    avant = datetime(2026, 11, 25, 6, tzinfo=PARIS)
+    assert references_avant(historique, avant) == {"rouge_hp": (0.65, date(2026, 9, 26))}

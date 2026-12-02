@@ -1,7 +1,7 @@
 """Commandes WebSocket `energy_cost/day`, `energy_cost/month` et `energy_cost/config`."""
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -14,12 +14,14 @@ from .calcul import Mesure, calculer_jour, calculer_mois
 from .configuration import decrire_configuration
 from .const import DOMAIN
 from .sources import (
+    debut_historique,
     derniere_heure_compilee,
     fenetre_jour,
     lire_dernieres,
     lire_mesure,
     lire_prix_compteurs,
-    lire_references,
+    lire_prix_journaliers,
+    references_avant,
 )
 
 if TYPE_CHECKING:
@@ -60,15 +62,27 @@ async def _limite(hass: HomeAssistant, data: EnergyCostData) -> datetime:
     return dt_util.now().replace(minute=0, second=0, microsecond=0)
 
 
-def _tranche(mesure: Mesure, debut: datetime, fin: datetime) -> Mesure:
-    """Séries réduites à [debut, fin)."""
+def _tranche(mesure: Mesure, debut: datetime, fin: datetime, plafond: float) -> Mesure:
+    """Séries réduites à [debut, fin).
+
+    Une statistique dont les lignes précèdent la tranche garde la fin de la
+    dernière d'entre elles comme dernière mesure : lu dans un mois, un appareil
+    muet depuis le 3 l'est toujours « depuis le 3 » le 10, comme lu seul. Une
+    ligne vide ou un saut au-delà du plafond n'est pas une mesure, comme dans
+    le calcul d'un jour (`nettoyer`).
+    """
     t0, t1 = debut.timestamp(), fin.timestamp()
+    derniere = dict(mesure.derniere)
+    for sid, serie in mesure.series.items():
+        avant = [t for t, v in serie.items() if t < t0 and v is not None and v <= plafond]
+        if avant:
+            derniere[sid] = datetime.fromtimestamp(max(avant) + 3600, timezone.utc)
     return Mesure(
         series={
             sid: {t: v for t, v in serie.items() if t0 <= t < t1}
             for sid, serie in mesure.series.items()
         },
-        derniere=mesure.derniere,
+        derniere=derniere,
     )
 
 
@@ -94,14 +108,16 @@ async def _jours(
     _, fin = fenetre_jour(manquants[-1], tz)
     mesure = await lire_mesure(hass, data.compteurs, data.appareils, debut, fin, data.groupes)
     maintenant = dt_util.now()
-    references: dict | None = None  # lues au plus une fois par requête
+    # Historique des prix journaliers, lu au plus une fois par requête ; chaque
+    # jour y cherche ses prix de référence avant sa propre fenêtre.
+    historique: list | None = None
 
     for jour in manquants:
         fin_jour = _fin_du_jour(jour, tz)
         limite = limite_globale if limite_globale < fin_jour else None
         # Chaque jour ne voit que sa fenêtre (veille 6 h → lendemain 6 h) : calcul
         # linéaire sur un mois, et résultat identique seul ou dans un mois.
-        tranche = _tranche(mesure, *fenetre_jour(jour, tz))
+        tranche = _tranche(mesure, *fenetre_jour(jour, tz), data.plafond)
 
         async def calculer(refs: dict) -> dict:
             return await hass.async_add_executor_job(
@@ -125,8 +141,11 @@ async def _jours(
             h["maison_kwh"] == 0 and h["prix"] is None and h["periode"]
             for h in resultat["heures"]
         ):
-            if references is None:
-                references = await lire_references(hass, data.compteurs, debut)
+            if historique is None:
+                historique = await lire_prix_journaliers(
+                    hass, data.compteurs, debut_historique(debut), fin
+                )
+            references = references_avant(historique, fenetre_jour(jour, tz)[0])
             if references:
                 resultat = await calculer(references)
         if limite is None and fin_jour + DELAI_CACHE <= maintenant:
