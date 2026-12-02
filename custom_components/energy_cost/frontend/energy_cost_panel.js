@@ -241,9 +241,14 @@ class EnergyCostPanel extends HTMLElement {
 
   connectedCallback() {
     // La journée en cours se complète d'heure en heure : on la relit.
-    this._minuterie = setInterval(() => {
-      if (this._vue === 'jour' && this._jour && this._jour.jusqu_a != null) this._charger();
-    }, 15 * 60 * 1000);
+    this._minuterie = setInterval(() => this._actualiser(), 15 * 60 * 1000);
+  }
+
+  _actualiser() {
+    // La journée en cours se complète d'heure en heure. Juste après minuit, elle
+    // n'a encore aucune heure compilée (`jusqu_a` nul) : on la relit aussi.
+    if (this._vue !== 'jour' || !this._jour) return;
+    if (this._jour.jusqu_a != null || this._date === this._aujourdhui()) this._charger();
   }
   disconnectedCallback() { clearInterval(this._minuterie); }
 
@@ -357,6 +362,7 @@ class EnergyCostPanel extends HTMLElement {
     } else if (this._vue === 'config') {
       contenu = this._config ? this._rendreConfig(this._config) : '<p class="muet">Chargement…</p>';
     } else {
+      this._normaliserFiltre();
       contenu = this._donneesMois ? this._rendreMois(this._donneesMois) : '<p class="muet">Chargement…</p>';
     }
     this.shadowRoot.innerHTML = `
@@ -564,9 +570,12 @@ class EnergyCostPanel extends HTMLElement {
     const eur = this._unite === 'eur';
     const segs = premierNiveau(d.appareils).filter((a) => !a.sans_mesure && h.appareils[a.id]).map((a) => {
       const v = h.appareils[a.id];
-      return { id: a.id, nom: a.nom, v: (eur ? v.eur : v.kwh) || 0 };
+      const brut = eur ? v.eur : v.kwh;
+      return { id: a.id, nom: a.nom, v: brut || 0, brut };
     });
-    segs.push({ id: null, nom: 'Non mesuré', v: (eur ? h.non_mesure_eur : h.non_mesure_kwh) || 0 });
+    // `v` sert aux hauteurs du graphique (inconnu = 0) ; `brut` garde l'inconnu.
+    const brut = eur ? h.non_mesure_eur : h.non_mesure_kwh;
+    segs.push({ id: null, nom: 'Non mesuré', v: brut || 0, brut });
     return segs;
   }
 
@@ -648,7 +657,7 @@ class EnergyCostPanel extends HTMLElement {
     if (h.prix != null && h.prix_source === 'repris' && h.prix_repris_du) prix += ` (repris du ${libelleDate(h.prix_repris_du)})`;
     const parts = this._valeurs(h, d).map((s) => {
       const fond = s.id == null ? HACHURES : couleurs[s.id];
-      const v = eur ? euros(s.v) : `${nf(s.v, 2)} kWh`;
+      const v = eur ? euros(s.brut) : (s.brut == null ? '—' : `${nf(s.brut, 2)} kWh`);
       return `<span><i class="pastille" style="background:${fond}"></i>${esc(s.nom)} <b>${v}</b></span>`;
     }).join('');
     const hors = h.hors_reseau_kwh > 0
@@ -725,10 +734,17 @@ class EnergyCostPanel extends HTMLElement {
 
   /* ------------------------------------------------------------- mois */
 
+  _normaliserFiltre() {
+    // Élément choisi absent de ce mois (reste d'un groupe, appareil ajouté
+    // depuis) : retour à la maison entière, avant de construire le relevé.
+    const appareils = this._donneesMois ? this._donneesMois.appareils : [];
+    if (this._filtre !== 'maison' && !appareils.some((a) => a.id === this._filtre)) this._filtre = 'maison';
+  }
+
   _rendreFiltre() {
     const m = this._donneesMois;
     const appareils = m ? m.appareils : [];
-    if (this._filtre !== 'maison' && !appareils.some((a) => a.id === this._filtre)) this._filtre = 'maison';
+    this._normaliserFiltre();
     const options = [{ id: 'maison', nom: 'Maison entière' }, ...appareils].map((a) =>
       `<option value="${esc(a.id)}"${a.id === this._filtre ? ' selected' : ''}>`
       + `${esc(a.groupe != null ? `— ${a.nom}` : a.nom)}</option>`).join('');
@@ -786,7 +802,7 @@ class EnergyCostPanel extends HTMLElement {
       const prixMoyen = filtre === 'maison' && j.prix_moyen != null ? `${nf(j.prix_moyen, 3)} €` : '';
       const nomsCouleur = j.couleur && COULEURS_JOUR.includes(j.couleur) ? `, jour ${j.couleur}` : '';
       return `<button type="button" class="mois-ligne${rouge ? ' rouge' : ''}" data-action="ouvrir" data-valeur="${j.date}"`
-        + ` aria-label="Ouvrir le ${d.getUTCDate()}${nomsCouleur}">`
+        + ` aria-label="Ouvrir le ${d.getUTCDate()}${nomsCouleur} : ${[sous[0], v.eur == null ? 'coût inconnu' : euros(v.eur), ...sous.slice(1)].join(', ')}">`
         + `<span>${jourSemaine} ${d.getUTCDate()}<span class="petit">${sous.join(' · ')}</span></span>`
         + `<span class="ruban" style="--n:${Math.max(24, j.ruban.length)}" role="img" aria-label="Périodes de la journée">${cases}</span>`
         + `<span class="droite large">${v.kwh == null ? '' : nf(v.kwh, 1)}</span>`
@@ -817,7 +833,8 @@ class EnergyCostPanel extends HTMLElement {
     const appareils = m.appareils.filter((a) => this._visible(a)).map((a) => {
       const tr = a.groupe != null ? '<tr class="membre">' : '<tr>';
       if (a.sans_mesure) {
-        return `${tr}<th scope="row"><span class="nom">${esc(a.nom)}</span></th>`
+        const nom = a.type === 'groupe' ? this._boutonGroupe(a, '') : esc(a.nom);
+        return `${tr}<th scope="row"><span class="nom">${nom}</span></th>`
           + '<td colspan="2" class="absent">aucune mesure ce mois-ci</td></tr>';
       }
       const nom = a.type === 'groupe' ? this._nomElement(a, couleurs) : esc(a.nom);
