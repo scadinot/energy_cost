@@ -6,6 +6,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.3.2] - 2026-12-02
+
+Corrections issues de la relecture complète du code (PR #1).
+
+### Corrigé
+
+- Prix repris : chaque jour cherche son prix de référence dans les 60 jours qui précèdent **sa** fenêtre, et non plus celle du premier jour demandé. Sur un mois, un prix relevé en cours de mois sert donc aux jours suivants. La borne des 60 jours tombe au début du jour.
+- Relevé du mois : un appareil muet garde la date de sa dernière mesure, comme lorsqu'il est lu seul. Un saut au-delà du plafond ne compte pas comme une mesure.
+- Totaux par période : un coût enregistré dans une heure sans kWh est compté. La somme des périodes égale le total de la maison.
+- Panneau : la journée en cours est relue même juste après minuit, avant sa première heure compilée.
+- Panneau : un filtre du mois devenu introuvable ramène à la maison entière au lieu d'afficher « aucune mesure ».
+- Panneau : dans le détail d'une heure, un coût inconnu s'affiche « — » et non « 0,00 € ».
+- Panneau : un groupe sans mesure de tout le mois se déplie quand même.
+- Panneau : pour les lecteurs d'écran, une ligne du mois annonce aussi kWh et coût.
+- Configuration : la statistique de coût d'un compteur doit être un total en euros avec somme. Choisir l'index d'énergie à sa place, ce qui donnait un prix fictif de 1 €/kWh, est refusé avec un message sur ce champ.
+
 ## [0.3.1] - 2026-12-01
 
 ### Corrigé
