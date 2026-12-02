@@ -212,6 +212,14 @@ def enregistrer_compteur(
                     CONF_STAT_ENERGIE,
                     f"Cette statistique est déjà utilisée par « le compteur {libelle} ».",
                 )
+        # L'index d'un appareil ou d'un groupe ne devient pas celui de la maison,
+        # quel que soit l'ordre dans lequel ils ont été enregistrés.
+        for e in doc[DOC_APPAREILS] + doc[DOC_GROUPES]:
+            if e.get(CONF_STAT_ENERGIE) == stat_energie:
+                raise Refus(
+                    CONF_STAT_ENERGIE,
+                    f"Cette statistique est déjà utilisée par « {e[CONF_NOM]} ».",
+                )
         if not est_energie(stats.get(stat_energie)):
             raise Refus(CONF_STAT_ENERGIE, MSG_PAS_ENERGIE)
     cout = stat_cout or None

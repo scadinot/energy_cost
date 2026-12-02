@@ -136,6 +136,38 @@ async def test_migration_sous_entree_malformee_ne_modifie_rien(hass: HomeAssista
     assert CLE_AVANT not in entry.data
 
 
+@pytest.mark.parametrize(
+    "sous_entree",
+    [
+        _sous_entree("c1", "compteur", "Rouge HP", {"stat_energie": [], "periode": "rouge_hp"}),
+        _sous_entree("c1", "compteur", "Rouge HP", {"stat_energie": ROUGE_HP, "periode": "violet"}),
+        _sous_entree("c1", "compteur", "Rouge HP", {**COMPTEUR, "stat_cout": 3}),
+        _sous_entree("a2", "appareil", "Sans nom", {"nom": "  ", "stat_energie": ODYSSEY}),
+        _sous_entree("a2", "appareil", "Liste", {"nom": "Liste", "stat_energie": [ODYSSEY]}),
+        _sous_entree("g1", "groupe", "Groupe", {**INFORMATIQUE, "membres": "a1"}),
+        _sous_entree("x1", "inconnu", "Inconnu", {}),
+    ],
+)
+async def test_migration_donnees_invalides_ne_modifie_rien(
+    hass: HomeAssistant, sous_entree: ConfigSubentryData
+) -> None:
+    """Type inconnu ou champ invalide : l'entrée reste intacte en version 1."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={},
+        unique_id=DOMAIN,
+        version=1,
+        options={},
+        subentries_data=[_sous_entree("a1", "appareil", "Odyssey", ODYSSEE), sous_entree],
+    )
+    assert not await _demarrer(hass, entry)
+
+    assert entry.state is ConfigEntryState.MIGRATION_ERROR
+    assert entry.version == 1
+    assert len(entry.subentries) == 2
+    assert CLE_AVANT not in entry.data
+
+
 async def test_version_inconnue_refusee(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={}, unique_id=DOMAIN, version=3, options={})
     assert not await _demarrer(hass, entry)

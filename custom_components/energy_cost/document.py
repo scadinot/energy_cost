@@ -21,6 +21,7 @@ from .const import (
     DOC_GROUPES,
     DOC_MASQUEES,
     NOM_RESTE_DEFAUT,
+    PERIODES,
     PLAFOND_DEFAUT,
     SOUS_ENTREE_APPAREIL,
     SOUS_ENTREE_COMPTEUR,
@@ -39,6 +40,37 @@ def document_vide() -> dict:
     }
 
 
+def _texte(valeur, *, vide: bool = False) -> bool:
+    return isinstance(valeur, str) and (vide or bool(valeur.strip()))
+
+
+def _verifier(type_: str, ident, _titre, d: Mapping) -> None:
+    """Sous-entrée 0.3 exploitable telle quelle, sinon `ValueError` (la migration n'écrit rien)."""
+    if not _texte(ident):
+        raise ValueError(f"identifiant de sous-entrée invalide : {ident!r}")
+    if type_ == SOUS_ENTREE_COMPTEUR:
+        ok = (
+            d.get(CONF_PERIODE) in PERIODES
+            and _texte(d.get(CONF_STAT_ENERGIE))
+            and (d.get(CONF_STAT_COUT) is None or _texte(d.get(CONF_STAT_COUT), vide=True))
+        )
+    elif type_ == SOUS_ENTREE_APPAREIL:
+        ok = _texte(d.get(CONF_NOM)) and _texte(d.get(CONF_STAT_ENERGIE))
+    elif type_ == SOUS_ENTREE_GROUPE:
+        membres = d.get(CONF_MEMBRES, [])
+        ok = (
+            _texte(d.get(CONF_NOM))
+            and (d.get(CONF_STAT_ENERGIE) is None or _texte(d.get(CONF_STAT_ENERGIE), vide=True))
+            and (d.get(CONF_NOM_RESTE) is None or _texte(d.get(CONF_NOM_RESTE), vide=True))
+            and isinstance(membres, list)
+            and all(_texte(m) for m in membres)
+        )
+    else:
+        raise ValueError(f"type de sous-entrée inconnu : {type_!r}")
+    if not ok:
+        raise ValueError(f"sous-entrée {type_} {ident} invalide")
+
+
 def depuis_sous_entrees(
     sous_entrees: Iterable[tuple[str, str, str, Mapping]], options: Mapping
 ) -> tuple[dict, dict]:
@@ -47,6 +79,8 @@ def depuis_sous_entrees(
     Les membres de groupe qui ne désignent aucun appareil sont retirés.
     """
     sous_entrees = list(sous_entrees)
+    for sous_entree in sous_entrees:
+        _verifier(*sous_entree)
     doc = document_vide()
     doc[CONF_PLAFOND] = float(options.get(CONF_PLAFOND, PLAFOND_DEFAUT))
     if options.get(CONF_ABONNEMENT) is not None:

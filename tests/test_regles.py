@@ -354,6 +354,24 @@ def test_compteur_index_deja_compteur_refuse():
     )
 
 
+@pytest.mark.parametrize(
+    ("stat", "nom"), [(ODYSSEY, "Odyssey"), (RYZEN, "Informatique")]
+)
+def test_compteur_index_deja_appareil_ou_groupe_refuse(stat, nom):
+    """La règle « pas d'index partagé » ne dépend pas de l'ordre des écritures."""
+    refus = _refus(
+        enregistrer_compteur, DOC, STATS, id=None, periode="base", stat_energie=stat, stat_cout=None
+    )
+    assert (refus.champ, refus.message) == (
+        "stat_energie",
+        f"Cette statistique est déjà utilisée par « {nom} ».",
+    )
+    refus = _refus(
+        enregistrer_compteur, DOC, STATS, id="c-rhp", periode="rouge_hp", stat_energie=stat, stat_cout=None
+    )
+    assert refus.champ == "stat_energie"
+
+
 def test_compteur_index_pas_energie_refuse():
     refus = _refus(
         enregistrer_compteur, DOC, STATS, id=None, periode="base", stat_energie="sensor.temperature", stat_cout=None
