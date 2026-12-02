@@ -71,7 +71,14 @@ def _quatorze() -> list[Appareil]:
 REF = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
 
 
-def _config(reference: datetime | None, maintenant: datetime | None = None) -> dict:
+def _config(
+    reference: datetime | None,
+    maintenant: datetime | None = None,
+    *,
+    groupes_vides: tuple = (),
+    a_suivre: tuple = (),
+    masquees: tuple = (),
+) -> dict:
     """Informatique muet depuis juin, un appareil jamais mesuré, Piscine sans compteur."""
     appareils = [
         Appareil("o", "Écran Samsung Odyssey", "s.o"),
@@ -92,7 +99,44 @@ def _config(reference: datetime | None, maintenant: datetime | None = None) -> d
         cpt, appareils, groupes, 7.5, None, dernieres, reference,
         {next(c.stat_energie for c in cpt if c.periode == "bleu_hp"): (0.1494, date(2026, 11, 30))},
         maintenant or datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
+        groupes_vides=groupes_vides,
+        a_suivre=a_suivre,
+        masquees=masquees,
     )
+
+
+def _mesure_a_suivre(sid: str, nom: str) -> dict:
+    return {"statistic_id": sid, "nom": nom}
+
+
+# Groupe vide classé entre « A&B <x> » et « Congélateur » : il ne doit pas décaler la palette.
+BUANDERIE = Groupe("b", "Buanderie", None, ())
+A_SUIVRE = (
+    _mesure_a_suivre("sensor.prise_a_energy", '<b>&"'),
+    _mesure_a_suivre("sensor.prise_b_energy", "Prise B"),
+)
+MASQUEES = (_mesure_a_suivre("sensor.vieux_energy", "Vieux compteur"),)
+NOMBREUSES = tuple(_mesure_a_suivre(f"sensor.m{i}_energy", f"Mesure {i}") for i in range(1, 7))
+
+# Écran Configuration : nom du résultat, données, droits, largeur, clics après l'ouverture.
+SCENARIOS_CONFIG = [
+    {"nom": "config", "donnees": "config", "admin": True},
+    {"nom": "configMaison", "donnees": "config", "admin": True, "clics": [["maison", None]]},
+    {"nom": "configSansRef", "donnees": "configSansRef", "admin": True, "clics": [["maison", None]]},
+    {"nom": "configMaisonMuette", "donnees": "configMaisonMuette", "admin": True,
+     "clics": [["maison", None]]},
+    {"nom": "configRiche", "donnees": "configRiche", "admin": True},
+    {"nom": "configRicheMaison", "donnees": "configRiche", "admin": True, "clics": [["maison", None]]},
+    {"nom": "configRicheMasquees", "donnees": "configRiche", "admin": True,
+     "clics": [["voir-masquees", None]]},
+    {"nom": "configRicheLecture", "donnees": "configRiche"},
+    {"nom": "configRicheLectureMaison", "donnees": "configRiche", "clics": [["maison", None]]},
+    {"nom": "configRicheEtroit", "donnees": "configRiche", "admin": True, "narrow": True},
+    {"nom": "configNombreuses", "donnees": "configNombreuses", "admin": True},
+    {"nom": "configNombreusesTout", "donnees": "configNombreuses", "admin": True,
+     "clics": [["tout-a-suivre", None]]},
+    {"nom": "configMasqueesSeules", "donnees": "configMasqueesSeules", "admin": True},
+]
 
 
 def _texte(html: str) -> str:
@@ -119,6 +163,10 @@ def rendu(tmp_path_factory) -> dict:
         "configSansRef": _config(None),
         # Téléinfo arrêtée depuis 5 h : les compteurs de la maison sont muets.
         "configMaisonMuette": _config(REF, datetime(2026, 12, 1, 15, tzinfo=timezone.utc)),
+        "configRiche": _config(REF, groupes_vides=(BUANDERIE,), a_suivre=A_SUIVRE, masquees=MASQUEES),
+        "configNombreuses": _config(REF, a_suivre=NOMBREUSES),
+        "configMasqueesSeules": _config(REF, masquees=MASQUEES),
+        "scenariosConfig": SCENARIOS_CONFIG,
         "moisGroupesMuet": _mois([
             _jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"]))
         ]),
@@ -345,15 +393,125 @@ def test_onglet_config(rendu):
     assert re.search(r'data-valeur="config"\s+aria-current="page"', rendu["config"]["html"])
 
 
-def test_config_arborescence(rendu):
-    t = _texte(rendu["config"]["html"])
-    reperes = [
-        "Maison", "Bleu HC", "Groupes", "Informatique", "Écran Samsung Odyssey",
-        "PC Ryzen", "Autres = Informatique − membres", "Piscine", "Pompe filtration",
-        "Appareils seuls", "A&B <x>", "Congélateur",
-    ]
-    positions = [t.index(r) for r in reperes]
-    assert positions == sorted(positions)
+def _colonnes(html: str) -> dict[str, str]:
+    """Colonnes de l'écran Configuration, dans l'ordre : `data-depot` -> balisage."""
+    morceaux = re.split(r'<section class="[^"]*\bcolonne\b[^"]*" data-depot="', html)[1:]
+    return {m[: m.index('"')]: m for m in morceaux}
+
+
+def _cartes(html: str) -> dict[str, str]:
+    """Cartes d'appareil : nom affiché -> couleur de la pastille."""
+    cartes = {}
+    for m in re.split(r'class="carte-app\b', html)[1:]:
+        nom = unescape(re.search(r'<span class="nom-app">([^<]*)</span>', m).group(1))
+        cartes[nom] = re.search(r"background:(#[0-9a-f]{6})", m).group(1)
+    return cartes
+
+
+def test_config_colonnes(rendu):
+    """Appareils seuls, groupes par nom (le vide compris), Nouveau groupe ; couleurs de Jour et Mois."""
+    html = rendu["configRiche"]["html"]
+    colonnes = _colonnes(html)
+    assert list(colonnes) == ["seuls", "b", "g", "p", "nouveau"]
+    t = _texte(html)
+    assert t.index("Maison") < t.index("Nouvelles mesures") < t.index("Appareils seuls")
+    assert t.index("Appareils seuls") < t.index("Buanderie") < t.index("Informatique") < t.index("Piscine")
+    assert t.index("Piscine") < t.index("Nouveau groupe")
+    # Groupe vide : colonne sans carte, pastille neutre.
+    assert "carte-app" not in colonnes["b"]
+    assert "undefined" not in html
+    # Palette des écrans Jour et Mois : premier niveau calculé trié par nom, groupe vide exclu.
+    assert _cartes(colonnes["seuls"]) == {"A&B <x>": "#3f51b5", "Congélateur": "#26a69a"}
+    assert _cartes(colonnes["g"]) == {"Écran Samsung Odyssey": "#ef6c00", "PC Ryzen": "#ef6c00"}
+    assert _cartes(colonnes["p"]) == {"Pompe filtration": "#8e24aa"}
+    assert re.search(r"background:(#[0-9a-f]{6})", colonnes["g"]).group(1) == "#ef6c00"
+    assert "pastille claire" in colonnes["g"]
+    assert 'data-action="fiche-groupe" data-valeur="g"' in colonnes["g"]
+    assert "reste « Autres »" in _texte(colonnes["g"])
+    # Carte d'appareil : fiche et glisser.
+    assert re.search(
+        r'<button type="button" class="carte-app" data-action="fiche-appareil" data-valeur="c" '
+        r'data-glisser="appareil:c" draggable="true"', colonnes["seuls"])
+    assert 'data-action="nouveau-groupe"' in colonnes["nouveau"]
+
+
+def test_config_bandeau_a_suivre(rendu):
+    riche = rendu["configRiche"]["html"]
+    assert riche.count('class="mesure"') == 2
+    assert 'data-glisser="mesure:sensor.prise_b_energy" draggable="true"' in riche
+    assert 'data-action="suivre" data-valeur="sensor.prise_b_energy"' in riche
+    assert 'data-action="masquer" data-valeur="sensor.prise_b_energy"' in riche
+    assert 'data-action="voir-masquees"' in riche
+    assert "Voir les masquées" in _texte(riche)
+    assert 'data-action="tout-a-suivre"' not in riche
+    assert "Vieux compteur" not in _texte(riche)
+    # Plus de quatre : quatre visibles et « Voir les N autres ».
+    nombreuses = rendu["configNombreuses"]["html"]
+    assert nombreuses.count('class="mesure"') == 4
+    assert "Voir les 2 autres" in _texte(nombreuses)
+    assert 'data-action="tout-a-suivre"' in nombreuses
+    assert 'data-action="voir-masquees"' not in nombreuses
+    assert rendu["configNombreusesTout"]["html"].count('class="mesure"') == 6
+    # Masquées dépliées : « Réafficher ».
+    masquees = rendu["configRicheMasquees"]["html"]
+    assert 'data-action="reafficher" data-valeur="sensor.vieux_energy"' in masquees
+    assert "Vieux compteur" in _texte(masquees)
+    # Rien à suivre mais des masquées : le bandeau reste, pour les réafficher.
+    seules = rendu["configMasqueesSeules"]["html"]
+    assert "Nouvelles mesures" in _texte(seules)
+    assert 'class="mesure"' not in seules
+    assert 'data-action="voir-masquees"' in seules
+    # Ni à suivre ni masquées : pas de bandeau.
+    assert "Nouvelles mesures" not in _texte(rendu["config"]["html"])
+    assert 'class="mesure"' not in rendu["config"]["html"]
+
+
+def test_config_lecture_seule(rendu):
+    """Sans user.is_admin : ni glisser, ni ajout, ni fiche, ni bandeau."""
+    for nom in ("configRicheLecture", "configRicheLectureMaison"):
+        html = rendu[nom]["html"]
+        assert "draggable" not in html
+        assert "data-glisser" not in html
+        assert not re.search(
+            r'data-action="(suivre|masquer|fiche-appareil|fiche-groupe|fiche-compteur|fiche-reglages'
+            r'|nouveau-groupe|nouveau-compteur)"', html)
+        assert "Nouvelles mesures" not in _texte(html)
+        assert "Congélateur" in _texte(html)
+    assert list(_colonnes(rendu["configRicheLecture"]["html"])) == ["seuls", "b", "g", "p"]
+    # La maison se consulte quand même.
+    assert "0,1494 €/kWh au 30 novembre" in _texte(rendu["configRicheLectureMaison"]["html"])
+
+
+def test_config_etroit_sans_glisser(rendu):
+    html = rendu["configRicheEtroit"]["html"]
+    assert "draggable" not in html
+    assert 'data-action="fiche-appareil" data-valeur="c"' in html
+    assert 'data-action="suivre"' in html
+
+
+def test_config_maison_repliee_puis_ouverte(rendu):
+    replie = rendu["configRiche"]["html"]
+    assert re.search(r'data-action="maison" aria-expanded="false"', replie)
+    assert 'data-action="fiche-compteur"' not in replie
+    assert "€/kWh" not in _texte(replie)
+    ouvert = rendu["configRicheMaison"]["html"]
+    assert re.search(r'data-action="maison" aria-expanded="true"', ouvert)
+    assert ouvert.count('data-action="fiche-compteur"') == 7
+    assert 'data-action="nouveau-compteur"' in ouvert
+    assert 'data-action="fiche-reglages"' in ouvert
+    assert "0,1494 €/kWh au 30 novembre" in _texte(ouvert)
+
+
+def test_config_noms_echappes_colonnes(rendu):
+    html = rendu["configRiche"]["html"]
+    assert "<b>" not in html
+    assert "&lt;b&gt;&amp;&quot;" in html
+    assert "A&amp;B &lt;x&gt;" in html
+
+
+def test_config_sans_lien_parametres(rendu):
+    for nom in ("config", "configRiche", "configRicheLecture"):
+        assert "/config/integrations/integration/energy_cost" not in rendu[nom]["html"]
 
 
 def test_config_etats(rendu):
@@ -377,7 +535,7 @@ def test_config_noms_echappes(rendu):
 
 
 def test_config_sans_abonnement(rendu):
-    assert "Abonnement annuel non renseigné" in _texte(rendu["config"]["html"])
+    assert "Abonnement annuel non renseigné" in _texte(rendu["configMaison"]["html"])
 
 
 def test_config_groupe_sans_compteur(rendu):
@@ -386,37 +544,26 @@ def test_config_groupe_sans_compteur(rendu):
 
 
 def test_config_resume(rendu):
-    t = _texte(rendu["config"]["html"])
-    assert "7 compteurs · 2 groupes · 5 appareils · ⚠ 2 mesures muettes" in t
+    assert "7 compteurs · 2 groupes · 5 appareils · ⚠ 2 mesures muettes" in _texte(rendu["config"]["html"])
+    assert "7 compteurs · 3 groupes · 5 appareils" in _texte(rendu["configRiche"]["html"])
 
 
 def test_config_prix(rendu):
-    t = _texte(rendu["config"]["html"])
+    t = _texte(rendu["configMaison"]["html"])
     assert "0,1494 €/kWh au 30 novembre" in t
     assert "plafond de saut 7,5 kWh" in t
-
-
-def test_config_lien(rendu):
-    assert 'href="/config/integrations/integration/energy_cost"' in rendu["config"]["html"]
 
 
 def test_config_maison_muette(rendu):
     t = _texte(rendu["configMaisonMuette"]["html"])
     # 7 compteurs muets + Informatique muet + un appareil jamais mesuré.
     assert "⚠ 9 mesures muettes" in t
-    assert t.index("Maison") < t.index("⚠ muet depuis le 1 décembre 2026") < t.index("Groupes")
+    assert t.index("Maison") < t.index("⚠ muet depuis le 1 décembre 2026") < t.index("Appareils seuls")
 
 
 def test_config_compteurs_a_jour(rendu):
-    t = _texte(rendu["config"]["html"])
-    assert t[t.index("Maison"):t.index("Groupes")].count("✓ à jour") == 7
-
-
-def test_config_membres_decales_en_etroit(rendu):
-    """En mode étroit, toute la ligne d'un membre est décalée, pas seulement son nom."""
-    html = rendu["config"]["html"]
-    assert ":host([narrow]) .conf-ligne.membre { padding-left: 20px; }" in html
-    assert ":host([narrow]) .conf-ligne.membre .nom { padding-left: 0; }" in html
+    t = _texte(rendu["configMaison"]["html"])
+    assert t[t.index("Maison"):t.index("Appareils seuls")].count("✓ à jour") == 7
 
 
 def test_actualise_aujourdhui_apres_minuit(rendu):

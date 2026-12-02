@@ -23,6 +23,8 @@ const COULEURS_JOUR = ['bleu', 'blanc', 'rouge'];
 const PALETTE = ['#3f51b5', '#26a69a', '#ef6c00', '#8e24aa', '#a1887f', '#2e7d32', '#d81b60', '#00838f',
   '#9fa8da', '#80cbc4', '#ffb74d', '#ce93d8', '#5d4037', '#81c784', '#f48fb1', '#4dd0e1'];
 const HACHURES = 'repeating-linear-gradient(135deg, #90a4ae 0 2px, transparent 2px 6px)';
+// Groupe vide (ni compteur ni membre) : absent des écrans Jour et Mois, donc sans couleur de la palette.
+const NEUTRE = '#b0bec5';
 
 /* ------------------------------------------------------------- formats */
 
@@ -164,20 +166,66 @@ const STYLE = `
   .config { display: flex; flex-direction: column; gap: 12px; }
   .conf-ligne { display: grid; grid-template-columns: minmax(160px, 1.3fr) minmax(0, 2fr) minmax(0, 1fr) minmax(150px, 1fr);
     align-items: center; gap: 4px 16px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--divider-color); }
-  .conf-ligne.membre .nom { padding-left: 20px; }
-  .conf-ligne.membre { color: var(--secondary-text-color); }
   .stat { font-family: var(--code-font-family, monospace); font-size: 12px; color: var(--secondary-text-color);
     overflow-wrap: anywhere; }
   .prix { font-variant-numeric: tabular-nums; }
   .etat { font-size: 13px; }
   .etat.ok { color: var(--success-color, #2e7d32); }
   .etat.alerte { color: var(--warning-color, #b26a00); }
-  .regle { padding: 6px 0 10px 20px; font-size: 13px; color: var(--secondary-text-color); }
-  a.pilule { display: inline-flex; align-items: center; text-decoration: none; }
+  button.conf-ligne { width: 100%; border: 0; border-top: 1px solid var(--divider-color); background: none;
+    color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .entete-config { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+  .titre-config { font-size: 22px; font-weight: 500; }
+  .carte.maison { padding: 0; }
+  .tete-maison { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; width: 100%; min-height: 56px;
+    padding: 12px 20px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit;
+    text-align: left; cursor: pointer; }
+  .titre-carte { font-size: 16px; font-weight: 500; }
+  .pastilles { display: inline-flex; gap: 4px; }
+  .ouvrir { margin-left: auto; color: var(--primary-color); font-weight: 500; }
+  .liste-maison { padding: 0 20px 16px; }
+  .liste-maison .reglages { display: block; padding: 12px 0; font-size: 13px; color: var(--secondary-text-color); }
+  .ajout { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+    border: 1px solid var(--divider-color); border-radius: 20px; background: var(--card-background-color);
+    color: var(--primary-color); font: inherit; font-weight: 500; cursor: pointer; }
+  .lien { min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--primary-color);
+    font: inherit; cursor: pointer; }
+  .bandeau { border-color: var(--primary-color); background: rgba(3,169,244,0.05); }
+  .bandeau .entete-carte { margin-bottom: 12px; }
+  .mesures { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .mesure { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 52px; padding: 6px 8px 6px 14px;
+    border: 1px dashed var(--secondary-text-color); border-radius: 8px; background: var(--card-background-color); }
+  .texte-mesure { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .texte-mesure .stat { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gestes { display: flex; align-items: center; gap: 2px; flex: none; }
+  .liens { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; }
+  .masquees { list-style: none; margin: 10px 0 0; padding: 0; }
+  .masquees li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px;
+    border-top: 1px solid var(--divider-color); }
+  .colonnes-config { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; align-items: start; }
+  .colonne { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+  .tete-colonne { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0;
+    background: none; color: inherit; font: inherit; text-align: left; }
+  button.tete-colonne { cursor: pointer; border-radius: 4px; }
+  .titre-colonne { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+  .compte { margin-left: auto; }
+  .colonne p { margin: 0; }
+  .carte-app { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; min-height: 44px;
+    padding: 6px 10px; border: 1px solid var(--divider-color); border-radius: 8px;
+    background: var(--card-background-color); color: inherit; font: inherit; text-align: left; }
+  button.carte-app { cursor: pointer; }
+  button.carte-app:hover, button.conf-ligne:hover { background: rgba(127,127,127,0.08); }
+  .nom-app { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .carte-app .etat { margin-left: auto; }
+  .poignee { color: var(--secondary-text-color); font-size: 16px; letter-spacing: -2px; cursor: grab; }
+  .colonne.nouveau { align-items: center; justify-content: center; min-height: 160px; text-align: center;
+    border: 2px dashed var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
+  .tete-maison:focus-visible, .carte-app:focus-visible, .tete-colonne:focus-visible, button.conf-ligne:focus-visible,
+  .ajout:focus-visible, .lien:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   :host([narrow]) .conf-ligne { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   :host([narrow]) .conf-ligne .prix:empty, :host([narrow]) .conf-ligne .etat:empty { display: none; }
-  :host([narrow]) .conf-ligne.membre { padding-left: 20px; }
-  :host([narrow]) .conf-ligne.membre .nom { padding-left: 0; }
+  :host([narrow]) .colonnes-config { grid-template-columns: minmax(0, 1fr); }
   @media (max-width: 600px) {
     main { padding: 12px 16px 24px; gap: 16px; }
     h1 { font-size: 22px; }
@@ -190,6 +238,7 @@ const STYLE = `
     .titre-date { min-width: 0; }
     .mois-ligne { grid-template-columns: 64px minmax(0, 1fr) 64px; }
     .mois-ligne .large { display: none; }
+    .colonnes-config { grid-template-columns: minmax(0, 1fr); }
   }
   :host([narrow]) .legende { display: flex; }
   :host([narrow]) .bande .texte { display: none; }
@@ -212,6 +261,9 @@ class EnergyCostPanel extends HTMLElement {
     this._config = null;
     this._filtre = 'maison';
     this._ouverts = new Set(); // groupes dépliés, gardés d'un jour et d'un mois à l'autre
+    this._maisonOuverte = false; // Configuration : liste des compteurs dépliée
+    this._toutASuivre = false; // Configuration : toutes les nouvelles mesures, pas seulement quatre
+    this._voirMasquees = false; // Configuration : mesures masquées affichées
     this._erreur = null;
     this._chargement = false;
     this._jeton = 0;
@@ -230,11 +282,14 @@ class EnergyCostPanel extends HTMLElement {
     }
   }
   get hass() { return this._hass; }
+  _estAdmin() { return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   set narrow(v) {
+    const avant = this._narrow;
     this._narrow = !!v;
     this.toggleAttribute('narrow', !!v);
     const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
     if (menu) menu.narrow = !!v;
+    if (avant !== undefined && avant !== this._narrow && this._vue === 'config' && this._config) this._rendre();
   }
   set panel(v) { this._panel = v; }
   set route(v) { this._route = v; }
@@ -340,6 +395,15 @@ class EnergyCostPanel extends HTMLElement {
       this._vue = 'jour';
       this._date = valeur;
       this._charger();
+    } else if (action === 'maison') {
+      this._maisonOuverte = !this._maisonOuverte;
+      this._rendre();
+    } else if (action === 'tout-a-suivre') {
+      this._toutASuivre = !this._toutASuivre;
+      this._rendre();
+    } else if (action === 'voir-masquees') {
+      this._voirMasquees = !this._voirMasquees;
+      this._rendre();
     }
   }
 
@@ -382,13 +446,7 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _rendreOutils() {
-    if (this._vue === 'config') {
-      return `
-      <div class="outils">
-        <div class="titre-date">Configuration</div>
-        <a class="pilule" href="/config/integrations/integration/energy_cost">Modifier dans Paramètres</a>
-      </div>`;
-    }
+    if (this._vue === 'config') return '';
     let titre;
     if (this._vue === 'jour') {
       titre = this._date ? `${libelleJour(this._date)} ${parse(this._date).getUTCFullYear()}` : '';
@@ -415,12 +473,19 @@ class EnergyCostPanel extends HTMLElement {
 
   /* ----------------------------------------------------- configuration */
 
+  // Écran Configuration (maquette B) : carte Maison repliée, bandeau des
+  // nouvelles mesures, puis une colonne par groupe. Hors admin, lecture seule ;
+  // en largeur étroite, les colonnes s'empilent et rien ne se glisse.
   _rendreConfig(c) {
     const tz = this._hass && this._hass.config && this._hass.config.time_zone;
+    const admin = this._estAdmin();
+    const glisser = admin && !this._narrow;
     const membres = c.groupes.flatMap((g) => g.membres);
-    // Même couleur que dans les écrans Jour et Mois : premier niveau trié par nom.
+    const vide = (g) => !g.stat_energie && !g.membres.length;
+    // Même couleur que dans les écrans Jour et Mois : premier niveau calculé,
+    // trié par nom ; le groupe vide, ignoré par le calcul, n'en prend pas.
     const couleurs = this._couleursAppareils([
-      ...c.groupes.map((g) => ({ id: g.id, nom: g.nom, groupe: null })),
+      ...c.groupes.filter((g) => !vide(g)).map((g) => ({ id: g.id, nom: g.nom, groupe: null })),
       ...c.appareils.map((a) => ({ id: a.id, nom: a.nom, groupe: null })),
       ...c.groupes.flatMap((g) => g.membres.map((m) => ({ id: m.id, nom: m.nom, groupe: g.id }))),
     ]);
@@ -439,55 +504,168 @@ class EnergyCostPanel extends HTMLElement {
       pluriel(c.groupes.length, 'groupe'),
       pluriel(c.appareils.length + membres.length, 'appareil'),
     ];
-    if (muettes) resume.push(`⚠ ${muettes} ${muettes > 1 ? 'mesures muettes' : 'mesure muette'}`);
+    if (muettes) resume.push(`<span class="etat alerte">⚠ ${muettes} ${muettes > 1 ? 'mesures muettes' : 'mesure muette'}</span>`);
 
-    const ligne = (nom, couleur, stat, prix, derniere,
-      { classe = '', claire = false, sansEtat = false, repere = c.reference } = {}) => `
-      <div class="conf-ligne ${classe}">
-        <span class="nom"><span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>${esc(nom)}</span>
-        <span class="stat">${esc(stat)}</span>
-        <span class="prix">${prix}</span>
-        ${texteEtat(sansEtat ? null : etatMesure(derniere, repere), derniere, tz)}
-      </div>`;
+    // État court sur une carte : ✓ seul quand tout va bien.
+    const etatCarte = (derniere) => {
+      const e = etatMesure(derniere, c.reference);
+      if (e === 'ok') return '<span class="etat ok" title="à jour">✓<span class="vh"> à jour</span></span>';
+      return e ? texteEtat(e, derniere, tz) : '';
+    };
+    const carte = (a, couleur, claire) => {
+      const contenu = (glisser ? '<span class="poignee" aria-hidden="true">⋮⋮</span>' : '')
+        + `<span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>`
+        + `<span class="nom-app">${esc(a.nom)}</span>${etatCarte(a.derniere)}`;
+      if (!admin) return `<div class="carte-app">${contenu}</div>`;
+      return `<button type="button" class="carte-app" data-action="fiche-appareil" data-valeur="${esc(a.id)}" `
+        + `data-glisser="appareil:${esc(a.id)}"${glisser ? ' draggable="true"' : ''}>${contenu}</button>`;
+    };
+    const aucun = `<p class="discret">${glisser ? 'Aucun appareil : déposez-en un ici.' : 'Aucun appareil.'}</p>`;
 
-    const maison = c.compteurs.map((x) => {
-      const p = PERIODES[x.periode] || { nom: x.periode, couleur: '#78909c' };
-      const prix = x.prix == null ? '—' : `${nf(x.prix, 4)} €/kWh au ${libelleDate(x.prix_date, false)}`;
-      return ligne(p.nom, p.couleur, x.stat_energie, prix, x.derniere, { repere: repereMaison });
-    }).join('');
-    const abonnement = c.abonnement_annuel == null ? 'Abonnement annuel non renseigné'
-      : `Abonnement annuel ${euros(c.abonnement_annuel)}`;
+    const seuls = `
+      <section class="carte colonne" data-depot="seuls" aria-label="Appareils seuls">
+        <div class="tete-colonne"><span class="titre-colonne">Appareils seuls</span>`
+      + `<span class="discret compte">${c.appareils.length}</span></div>
+        ${c.appareils.map((a) => carte(a, couleurs[a.id], false)).join('') || aucun}
+      </section>`;
 
     const groupes = c.groupes.map((g) => {
-      const regle = g.stat_energie
-        ? `${esc(g.nom_reste)} = ${esc(g.nom)} − membres (quand le compteur du groupe est mesuré)`
-        : 'Pas de compteur : total = somme des membres, pas de reste.';
-      return ligne(g.nom, couleurs[g.id], g.stat_energie || 'pas de compteur', '', g.derniere,
-        { sansEtat: !g.stat_energie })
-        + g.membres.map((m) => ligne(m.nom, couleurs[m.id], m.stat_energie, '', m.derniere,
-          { classe: 'membre', claire: true })).join('')
-        + `<div class="regle">${regle}</div>`;
+      const titre = `<span class="pastille" style="background:${vide(g) ? NEUTRE : couleurs[g.id]}"></span>`
+        + `<span class="titre-colonne">${esc(g.nom)}</span><span class="discret compte">${g.membres.length}</span>`;
+      const tete = admin
+        ? `<button type="button" class="tete-colonne" data-action="fiche-groupe" data-valeur="${esc(g.id)}">${titre}</button>`
+        : `<div class="tete-colonne">${titre}</div>`;
+      let regle;
+      if (g.stat_energie) {
+        regle = `Compteur <span class="stat">${esc(g.stat_energie)}</span> ${etatCarte(g.derniere)}`
+          + ` · reste « ${esc(g.nom_reste || 'Autres')} »`;
+      } else if (vide(g)) {
+        regle = 'Ni compteur ni appareil : ignoré dans les calculs.';
+      } else {
+        regle = 'Pas de compteur : total = somme des membres, pas de reste.';
+      }
+      return `
+      <section class="carte colonne" data-depot="${esc(g.id)}" aria-label="Groupe ${esc(g.nom)}">
+        ${tete}
+        <p class="discret regle-groupe">${regle}</p>
+        ${g.membres.map((m) => carte(m, couleurs[m.id], true)).join('') || aucun}
+      </section>`;
     }).join('');
 
-    const seuls = c.appareils.map((a) => ligne(a.nom, couleurs[a.id], a.stat_energie, '', a.derniere)).join('');
+    const nouveau = admin ? `
+      <section class="colonne nouveau" data-depot="nouveau" aria-label="Nouveau groupe">
+        <button type="button" class="ajout" data-action="nouveau-groupe"><span aria-hidden="true">+</span> Nouveau groupe</button>
+        ${glisser ? '<span class="discret">ou déposez un appareil ici pour en créer un</span>' : ''}
+      </section>` : '';
 
     return `
-      <p class="lede">${resume.join(' · ')}</p>
+      <div class="entete-config">
+        <h1 class="titre-config">Configuration</h1>
+        <span class="discret">${resume.join(' · ')}</span>
+      </div>
       <div class="config">
-        <section class="carte" aria-label="Compteurs de la maison">
-          <h2>Maison</h2>
-          ${maison || '<p class="muet">Aucun compteur.</p>'}
-          <p class="discret">${abonnement} · plafond de saut ${Number(c.plafond_kwh).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} kWh</p>
-        </section>
-        <section class="carte" aria-label="Groupes">
-          <h2>Groupes</h2>
-          ${groupes || '<p class="muet">Aucun groupe.</p>'}
-        </section>
-        <section class="carte" aria-label="Appareils seuls">
-          <h2>Appareils seuls</h2>
-          ${seuls || '<p class="muet">Aucun appareil hors groupe.</p>'}
-        </section>
+        ${this._carteMaison(c, admin, repereMaison, tz)}
+        ${admin ? this._bandeauASuivre(c, glisser) : ''}
+        <div class="colonnes-config">${seuls}${groupes}${nouveau}</div>
+        ${admin ? '' : '<p class="discret">Consultation seule : seul un administrateur peut modifier la configuration.</p>'}
       </div>`;
+  }
+
+  _carteMaison(c, admin, repereMaison, tz) {
+    const ouvert = this._maisonOuverte;
+    const plafond = Number(c.plafond_kwh).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    const etats = c.compteurs.map((x) => etatMesure(x.derniere, repereMaison));
+    const muets = etats.filter((e) => e === 'muet' || e === 'jamais').length;
+    let etat = '';
+    if (repereMaison != null && c.compteurs.length) {
+      etat = muets
+        ? `<span class="etat alerte">⚠ ${muets} ${muets > 1 ? 'compteurs muets' : 'compteur muet'}</span>`
+        : '<span class="etat ok">✓ tous à jour</span>';
+    }
+    const resume = [
+      pluriel(c.compteurs.length, 'compteur'),
+      ...(etat ? [etat] : []),
+      c.abonnement_annuel == null ? 'abonnement non renseigné' : `abonnement ${euros(c.abonnement_annuel)}`,
+      `plafond ${plafond} kWh`,
+    ].join(' · ');
+    const pastilles = c.compteurs.map((x) => {
+      const p = PERIODES[x.periode];
+      return `<span class="pastille" style="background:${p ? p.couleur : '#78909c'}"></span>`;
+    }).join('');
+
+    let liste = '';
+    if (ouvert) {
+      const lignes = c.compteurs.map((x) => {
+        const p = PERIODES[x.periode] || { nom: x.periode, couleur: '#78909c' };
+        const prix = x.prix == null ? '—' : `${nf(x.prix, 4)} €/kWh au ${libelleDate(x.prix_date, false)}`;
+        const contenu = `<span class="nom"><span class="pastille" style="background:${p.couleur}"></span>${esc(p.nom)}</span>`
+          + `<span class="stat">${esc(x.stat_energie)}</span><span class="prix">${prix}</span>`
+          + texteEtat(etatMesure(x.derniere, repereMaison), x.derniere, tz);
+        return admin
+          ? `<button type="button" class="conf-ligne" data-action="fiche-compteur" data-valeur="${esc(x.id)}">${contenu}</button>`
+          : `<div class="conf-ligne">${contenu}</div>`;
+      }).join('');
+      const abonnement = c.abonnement_annuel == null ? 'Abonnement annuel non renseigné'
+        : `Abonnement annuel ${euros(c.abonnement_annuel)}`;
+      const reglages = `${abonnement} · plafond de saut ${plafond} kWh`;
+      liste = `
+        <div class="liste-maison">
+          ${lignes || '<p class="muet">Aucun compteur.</p>'}
+          ${admin ? `<button type="button" class="conf-ligne reglages" data-action="fiche-reglages">${reglages}</button>`
+            : `<p class="reglages">${reglages}</p>`}
+          ${admin ? '<button type="button" class="ajout" data-action="nouveau-compteur"><span aria-hidden="true">+</span> Ajouter un compteur</button>' : ''}
+        </div>`;
+    }
+    return `
+      <section class="carte maison" aria-label="Maison">
+        <button type="button" class="tete-maison" data-action="maison" aria-expanded="${ouvert}">
+          <span class="titre-carte">Maison</span>
+          <span class="pastilles" aria-hidden="true">${pastilles}</span>
+          <span class="discret">${resume}</span>
+          <span class="ouvrir">${ouvert ? 'Fermer' : 'Ouvrir'}</span>
+        </button>
+        ${liste}
+      </section>`;
+  }
+
+  _bandeauASuivre(c, glisser) {
+    // Absent quand il n'y a ni mesure à suivre ni mesure masquée.
+    if (!c.a_suivre.length && !c.masquees.length) return '';
+    const visibles = this._toutASuivre ? c.a_suivre : c.a_suivre.slice(0, 4);
+    const mesures = visibles.map((m) => {
+      const sid = esc(m.statistic_id);
+      const nom = esc(m.nom);
+      return `<div class="mesure" data-glisser="mesure:${sid}"${glisser ? ' draggable="true"' : ''}>`
+        + `<span class="texte-mesure"><span>${nom}</span><span class="stat">${sid}</span></span>`
+        + '<span class="gestes">'
+        + `<button type="button" class="ajout" data-action="suivre" data-valeur="${sid}" aria-label="Suivre ${nom}">Suivre</button>`
+        + `<button type="button" class="lien" data-action="masquer" data-valeur="${sid}" aria-label="Masquer ${nom}">Masquer</button>`
+        + '</span></div>';
+    }).join('');
+    const liens = [];
+    if (c.a_suivre.length > 4) {
+      liens.push(`<button type="button" class="lien" data-action="tout-a-suivre" aria-expanded="${this._toutASuivre}">`
+        + `${this._toutASuivre ? 'Voir moins' : `Voir les ${c.a_suivre.length - 4} autres`}</button>`);
+    }
+    if (c.masquees.length) {
+      liens.push(`<button type="button" class="lien" data-action="voir-masquees" aria-expanded="${this._voirMasquees}">`
+        + `${this._voirMasquees ? 'Cacher les masquées' : `Voir les masquées (${c.masquees.length})`}</button>`);
+    }
+    const masquees = this._voirMasquees && c.masquees.length ? `
+        <ul class="masquees" aria-label="Mesures masquées">${c.masquees.map((m) => `<li><span>${esc(m.nom)}</span>`
+          + `<span class="stat">${esc(m.statistic_id)}</span>`
+          + `<button type="button" class="lien" data-action="reafficher" data-valeur="${esc(m.statistic_id)}"`
+          + ` aria-label="Réafficher ${esc(m.nom)}">Réafficher</button></li>`).join('')}</ul>` : '';
+    const aide = glisser
+      ? 'Mesures en kWh de Home Assistant que vous ne suivez pas encore. Glissez-en une dans une colonne, ou « Suivre ».'
+      : 'Mesures en kWh de Home Assistant que vous ne suivez pas encore. « Suivre » en fait un appareil seul.';
+    return `
+      <section class="carte bandeau" aria-label="Nouvelles mesures">
+        <div class="entete-carte"><h2>Nouvelles mesures</h2><span class="discret">${aide}</span></div>
+        ${mesures ? `<div class="mesures">${mesures}</div>` : '<p class="discret">Aucune nouvelle mesure à suivre.</p>'}
+        ${liens.length ? `<div class="liens">${liens.join('<span class="discret" aria-hidden="true">·</span>')}</div>` : ''}
+        ${masquees}
+      </section>`;
   }
 
   /* ------------------------------------------------------------- jour */

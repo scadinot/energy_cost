@@ -60,13 +60,15 @@ function declencher(el, type, action, valeur) {
   for (const fn of el.shadowRoot.listeners[type] || []) fn(ev);
 }
 
-async function ouvrir(reponse) {
+// `admin` : utilisateur administrateur (hass.user.is_admin) ; `narrow` : largeur étroite.
+async function ouvrir(reponse, { admin = false, narrow = false } = {}) {
   const calls = [];
   const el = new Panel();
   el.panel = { config: {} };
-  el.narrow = false;
+  el.narrow = narrow;
   el.hass = {
     language: 'fr',
+    ...(admin ? { user: { is_admin: true } } : {}),
     config: { time_zone: 'Europe/Paris' },
     callWS: (msg) => {
       calls.push(msg);
@@ -189,13 +191,15 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.moisGroupeMuetOuvert = etat(gm);
   }
 
-  for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef],
-    ['configMaisonMuette', donnees.configMaisonMuette]]) {
-    if (!conf) continue;
-    const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour));
+  // Écran Configuration : un scénario = données, droits, largeur, clics après l'ouverture.
+  for (const sc of donnees.scenariosConfig || []) {
+    const conf = donnees[sc.donnees];
+    const c = await ouvrir((msg) => (msg.type === 'energy_cost/config' ? conf : donnees.jour),
+      { admin: !!sc.admin, narrow: !!sc.narrow });
     declencher(c.el, 'click', 'vue', 'config');
     await attendre();
-    result[nom] = etat(c);
+    for (const [action, valeur] of sc.clics || []) declencher(c.el, 'click', action, valeur);
+    result[sc.nom] = etat(c);
   }
 
   process.stdout.write(JSON.stringify(result));
