@@ -11,8 +11,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .calcul import Mesure, calculer_jour, calculer_mois
-from .configuration import decrire_configuration
+from .configuration import decrire_configuration, mesures_a_suivre
 from .const import DOMAIN
+from .regles import lire_statistiques
 from .sources import (
     debut_historique,
     derniere_heure_compilee,
@@ -212,6 +213,12 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
     dernieres = await lire_dernieres(hass, stats)
     maintenant = dt_util.now()
     prix = await lire_prix_compteurs(hass, data.compteurs, maintenant)
+    statistiques = await lire_statistiques(hass)
+    noms: dict[str, str | None] = {}
+    for sid, meta in statistiques.items():
+        etat = hass.states.get(sid)
+        noms[sid] = (etat.attributes.get("friendly_name") if etat else None) or meta.get("name")
+    a_suivre, masquees = mesures_a_suivre(statistiques, data.document, noms)
     return decrire_configuration(
         data.compteurs,
         data.appareils,
@@ -222,6 +229,9 @@ async def async_configuration(hass: HomeAssistant, data: EnergyCostData) -> dict
         reference,
         prix,
         maintenant,
+        groupes_vides=data.groupes_vides,
+        a_suivre=a_suivre,
+        masquees=masquees,
     )
 
 

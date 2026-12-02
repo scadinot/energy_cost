@@ -35,6 +35,7 @@ from custom_components.energy_cost.websocket import (
 from .donnees import APPAREILS_KWH, KWH, PARIS, PERIODE_DE, ROUGE_HP, RYZEN, mesure_26_11
 
 W = "custom_components.energy_cost.websocket"
+SHELLY = "sensor.shelly_plug_10_energy"
 
 
 def _compteurs(cout: bool = True) -> list[dict]:
@@ -271,7 +272,10 @@ async def test_non_charge(hass, entree, hass_ws_client) -> None:
 
 async def test_config(hass, entree, hass_ws_client) -> None:
     muet = datetime(2026, 6, 12, 8, tzinfo=PARIS)
+    hass.states.async_set(SHELLY, "1", {"friendly_name": "Shelly_Plug_10 Énergie"})
+    stats = {SHELLY: {"statistic_id": SHELLY, "has_sum": True, "unit_class": "energy", "name": None}}
     with (
+        patch(f"{W}.lire_statistiques", AsyncMock(return_value=stats)),
         patch(f"{W}.lire_dernieres", AsyncMock(return_value={RYZEN: muet})) as dernieres,
         patch(
             f"{W}.lire_prix_compteurs",
@@ -281,6 +285,8 @@ async def test_config(hass, entree, hass_ws_client) -> None:
         rep = await _appel(hass_ws_client, hass, {"type": "energy_cost/config"})
     assert rep["success"], rep
     r = rep["result"]
+    assert {"statistic_id": SHELLY, "nom": "Shelly_Plug_10 Énergie"} in r["a_suivre"]
+    assert r["masquees"] == []
     assert r["reference"] == datetime(2026, 11, 28, 11, tzinfo=PARIS).isoformat()
     assert r["abonnement_annuel"] == 365.0
     periodes = [c["periode"] for c in r["compteurs"]]
