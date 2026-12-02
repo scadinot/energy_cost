@@ -301,6 +301,17 @@ SCENARIOS_ECRITURE = [
      "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
      "ecritures": {"energy_cost/appareil/enregistrer": {
          "erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
+    # NUC supprimé ailleurs : la relecture ne le contient plus, sa fiche reste ouverte.
+    {"nom": "ecrFicheDisparue", "donnees": "ecr", "admin": True, "relecture": "ecrSansNuc",
+     "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER],
+     "ecritures": {"energy_cost/appareil/enregistrer": {
+         "erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
+    # Fiche fermée pendant l'appel : l'écran est quand même redessiné avec la relecture.
+    {"nom": "ecrFicheFermeeRelue", "donnees": "ecr", "admin": True, "relecture": "ecrDeplace",
+     "etapes": [["clic", "fiche-appareil", "nuc"], ENREGISTRER, ["clic", "fiche-fermer", None],
+                ["liberer"]],
+     "ecritures": {"energy_cost/appareil/enregistrer": {
+         "retenue": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}}}}},
 ]
 
 
@@ -334,6 +345,7 @@ def rendu(tmp_path_factory) -> dict:
         "ecr": ECR,
         "ecrDeplace": ECR_DEPLACE,
         "ecrSuivi": ECR_SUIVI,
+        "ecrSansNuc": _config_ecriture((ODYSSEY_SEUL,)),
         "ecrAbonne": _config_ecriture(abonnement=245.0),
         "ecrEchappe": ECR_ECHAPPE,
         "scenariosConfig": SCENARIOS_CONFIG + SCENARIOS_ECRITURE,
@@ -1085,3 +1097,20 @@ def test_texte_introuvable_partage_avec_le_panneau():
     source = (Path(__file__).parent.parent / "custom_components" / "energy_cost" / "frontend"
               / "energy_cost_panel.js").read_text(encoding="utf-8")
     assert f"const MSG_INTROUVABLE = '{MSG_INTROUVABLE}';" in source
+
+
+def test_fiche_d_un_element_disparu_apres_relecture(rendu):
+    """Élément supprimé ailleurs : fiche gardée, avec son nom saisi et le message."""
+    r = rendu["ecrFicheDisparue"]
+    assert _lectures(r) == 2
+    fiche = _fiche(r["html"])
+    assert _alerte(fiche) == MSG_INTROUVABLE
+    assert "Appareil « NUC »" in _texte(fiche) and "undefined" not in fiche
+    assert "NUC" not in _cartes(_colonnes(r["html"])["seuls"])
+
+
+def test_relecture_redessine_meme_fiche_fermee(rendu):
+    r = rendu["ecrFicheFermeeRelue"]
+    assert _lectures(r) == 2
+    assert 'role="dialog"' not in r["html"]
+    assert "NUC serveur" in _cartes(_colonnes(r["html"])["info"])

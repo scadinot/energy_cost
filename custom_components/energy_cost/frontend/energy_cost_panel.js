@@ -798,7 +798,10 @@ class EnergyCostPanel extends HTMLElement {
     } catch (e) {
       return;
     }
-    if (c && this._vue === 'config') this._config = c;
+    if (c && this._vue === 'config') {
+      this._config = c;
+      this._rendre(); // même si la fiche a été fermée pendant l'appel
+    }
   }
 
   // Un geste d'écriture à la fois : un second geste pendant un appel est refusé,
