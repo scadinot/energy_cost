@@ -387,3 +387,30 @@ async def test_reconfigurer_groupe_avec_membre_supprime(hass: HomeAssistant, ent
     result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
     cle = next(k for k in result["data_schema"].schema if k == "membres")
     assert cle.description["suggested_value"] == [ids["Filtration"]]
+
+
+async def _reconfigurer_cout(hass, entree, cout: str):
+    sous_id = next(iter(entree.subentries))
+    result = await entree.start_subentry_reconfigure_flow(hass, sous_id)
+    return await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_STAT_ENERGIE: ROUGE_HP, CONF_STAT_COUT: cout, CONF_PERIODE: "rouge_hp"},
+    )
+
+
+async def test_cout_identique_a_l_index_refuse(hass: HomeAssistant, entree) -> None:
+    """Le même index en coût ferait lire les kWh comme des euros : 1 €/kWh."""
+    result = await _reconfigurer_cout(hass, entree, ROUGE_HP)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_STAT_COUT: "pas_cout"}
+
+
+async def test_cout_non_monetaire_refuse(hass: HomeAssistant, entree) -> None:
+    for cout in ("sensor.temperature", "sensor.inconnu"):
+        result = await _reconfigurer_cout(hass, entree, cout)
+        assert result["errors"] == {CONF_STAT_COUT: "pas_cout"}, cout
+
+
+async def test_cout_en_euros_accepte(hass: HomeAssistant, entree) -> None:
+    result = await _reconfigurer_cout(hass, entree, f"{ROUGE_HP}_cost")
+    assert result["type"] is FlowResultType.ABORT

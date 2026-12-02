@@ -46,7 +46,8 @@
       },
       "error": {
         "pas_energie": "This statistic is not an energy total (kWh with a sum).",
-        "deja_configure": "This index is already a house meter."
+        "deja_configure": "This index is already a house meter.",
+        "pas_cout": "This statistic is not a cost total in euros (EUR with a sum)."
       },
       "abort": {
         "reconfigure_successful": "The meter has been updated."
