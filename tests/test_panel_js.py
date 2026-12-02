@@ -338,6 +338,7 @@ SCENARIOS_FILTRE = [
     {"nom": "filtreEchap", "donnees": "ecrFiltre", "admin": True, "etapes": [
         ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "four"],
         ["toucheFiltre", "stat_energie", "four"], ["photo", "garde"],
+        ["options", "stat_energie", "apresEchap"],
         ["filtrer", "stat_energie", ""], ["toucheFiltre", "stat_energie", ""]]},
 ]
 
@@ -1223,6 +1224,10 @@ def test_echap_dans_la_recherche(rendu):
     """Échap vide d'abord la recherche ; la fiche ne se ferme qu'avec une recherche vide."""
     r = rendu["filtreEchap"]
     assert 'role="dialog"' in r["photos"]["garde"]
+    # Le panneau vide lui-même la recherche (tous les navigateurs ne le font pas) : liste entière.
+    assert _valeurs(r["photos"]["apresEchap"]) == {
+        "sensor.nuc_energy", "sensor.shelly_plug_10_energy", "sensor.pac_eau_energy",
+        "sensor.four_energy", "sensor.vieux_energy"}
     assert 'role="dialog"' not in r["html"]
 
 

@@ -500,10 +500,17 @@ class EnergyCostPanel extends HTMLElement {
   }
 
   _surTouche(ev) {
-    // Échap dans une recherche non vide la vide (navigateur) sans fermer la fiche.
+    if (ev.key !== 'Escape') return;
+    // Échap dans une recherche non vide la vide, sans fermer la fiche. Le panneau le fait
+    // lui-même : tous les navigateurs ne vident pas un champ `search` sur Échap.
     const t = ev.target;
-    if (t && t.dataset && t.dataset.action === 'filtre-mesure' && t.value) return;
-    if (ev.key === 'Escape' && this._fiche) {
+    if (t && t.dataset && t.dataset.action === 'filtre-mesure' && t.value) {
+      if (ev.preventDefault) ev.preventDefault();
+      t.value = '';
+      this._surSaisie({ target: t });
+      return;
+    }
+    if (this._fiche) {
       if (ev.preventDefault) ev.preventDefault();
       this._fermerFiche();
     }
