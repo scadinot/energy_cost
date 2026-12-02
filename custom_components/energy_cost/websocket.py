@@ -306,4 +306,8 @@ def async_enregistrer(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_jour)
     websocket_api.async_register_command(hass, ws_mois)
     websocket_api.async_register_command(hass, ws_configuration)
+    from .ecriture import COMMANDES
+
+    for commande in COMMANDES:
+        websocket_api.async_register_command(hass, commande)
     domaine[CLE_ENREGISTRE] = True
