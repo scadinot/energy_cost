@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Compteurs de la maison",
-        "description": "Ces statistiques d'énergie ont une statistique de coût jumelle (même identifiant suivi de `_cost`). Chaque ligne cochée devient un compteur de la maison. Les appareils s'ajoutent ensuite, un par un.",
+        "description": "Ces statistiques d'énergie ont une statistique de coût jumelle (même identifiant suivi de `_cost`). Chaque ligne cochée devient un compteur de la maison. Ensuite, tout se règle dans le panneau Energy Cost, écran Configuration.",
         "data": {
           "compteurs": "Compteurs"
         }
@@ -15,129 +15,6 @@
     },
     "abort": {
       "single_instance_allowed": "Energy Cost est déjà configuré."
-    }
-  },
-  "config_subentries": {
-    "compteur": {
-      "entry_type": "Compteur de la maison",
-      "initiate_flow": {
-        "user": "Ajouter un compteur de la maison",
-        "reconfigure": "Modifier le compteur"
-      },
-      "step": {
-        "user": {
-          "title": "Compteur de la maison",
-          "description": "Un index d'énergie de la maison, sa statistique de coût et sa période tarifaire. Laissé vide, le coût est l'identifiant de l'index suivi de `_cost`, si cette statistique existe.",
-          "data": {
-            "stat_energie": "Statistique d'énergie (kWh)",
-            "stat_cout": "Statistique de coût (facultative)",
-            "periode": "Période tarifaire"
-          }
-        },
-        "reconfigure": {
-          "title": "Compteur de la maison",
-          "description": "Un index d'énergie de la maison, sa statistique de coût et sa période tarifaire.",
-          "data": {
-            "stat_energie": "Statistique d'énergie (kWh)",
-            "stat_cout": "Statistique de coût (facultative)",
-            "periode": "Période tarifaire"
-          }
-        }
-      },
-      "error": {
-        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme).",
-        "deja_configure": "Cet index est déjà un compteur de la maison.",
-        "pas_cout": "Cette statistique n'est pas un total de coût en euros (EUR avec somme)."
-      },
-      "abort": {
-        "reconfigure_successful": "Le compteur a été modifié."
-      }
-    },
-    "appareil": {
-      "entry_type": "Appareil",
-      "initiate_flow": {
-        "user": "Ajouter un appareil",
-        "reconfigure": "Modifier l'appareil"
-      },
-      "step": {
-        "user": {
-          "title": "Appareil",
-          "description": "Un compteur qui en englobe d'autres se déclare comme groupe.",
-          "data": {
-            "nom": "Nom",
-            "stat_energie": "Statistique d'énergie (kWh)"
-          }
-        },
-        "reconfigure": {
-          "title": "Appareil",
-          "data": {
-            "nom": "Nom",
-            "stat_energie": "Statistique d'énergie (kWh)"
-          }
-        }
-      },
-      "error": {
-        "deja_configure": "Cette statistique sert déjà à un appareil ou à un groupe.",
-        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme)."
-      },
-      "abort": {
-        "reconfigure_successful": "L'appareil a été modifié."
-      }
-    },
-    "groupe": {
-      "entry_type": "Groupe",
-      "initiate_flow": {
-        "user": "Ajouter un groupe",
-        "reconfigure": "Modifier le groupe"
-      },
-      "step": {
-        "user": {
-          "title": "Groupe d'appareils",
-          "description": "Un groupe réunit des appareils déjà ajoutés. Son compteur, s'il en a un, les englobe ; ce qu'il mesure en plus apparaît comme le reste.",
-          "data": {
-            "nom": "Nom",
-            "stat_energie": "Compteur du groupe (facultatif)",
-            "membres": "Appareils du groupe",
-            "nom_reste": "Nom du reste (facultatif)"
-          }
-        },
-        "reconfigure": {
-          "title": "Groupe d'appareils",
-          "data": {
-            "nom": "Nom",
-            "stat_energie": "Compteur du groupe (facultatif)",
-            "membres": "Appareils du groupe",
-            "nom_reste": "Nom du reste (facultatif)"
-          }
-        }
-      },
-      "error": {
-        "deja_configure": "Cette statistique sert déjà à un appareil ou à un groupe.",
-        "pas_energie": "Cette statistique n'est pas un total d'énergie (kWh avec somme).",
-        "aucun_membre": "Choisissez au moins un appareil.",
-        "deja_membre": "Un appareil choisi est déjà dans un autre groupe."
-      },
-      "abort": {
-        "reconfigure_successful": "Le groupe a été modifié."
-      }
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Options d'Energy Cost",
-        "data": {
-          "abonnement_annuel": "Abonnement (€ par an, facultatif)",
-          "plafond_kwh": "Plafond de saut de compteur (kWh en une heure)"
-        },
-        "data_description": {
-          "abonnement_annuel": "Affiché ramené au jour sous le total de la maison, et au mois.",
-          "plafond_kwh": "Une variation horaire au-delà de cette valeur est écartée comme saut de compteur."
-        }
-      }
-    },
-    "error": {
-      "plafond_invalide": "Le plafond doit être supérieur à 0."
     }
   },
   "selector": {
