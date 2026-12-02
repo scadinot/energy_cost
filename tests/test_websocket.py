@@ -300,6 +300,26 @@ async def test_config(hass, entree, hass_ws_client) -> None:
     assert r["maintenant"] == datetime(2026, 11, 28, 12, 30, tzinfo=PARIS).isoformat()
 
 
+async def test_config_non_admin_sans_mesures(
+    hass, entree, hass_ws_client, hass_read_only_access_token
+) -> None:
+    """Hors administrateur : ni nouvelles mesures ni masquées, recorder non interrogé."""
+    stats = {SHELLY: {"statistic_id": SHELLY, "has_sum": True, "unit_class": "energy", "name": None}}
+    lire = AsyncMock(return_value=stats)
+    with (
+        patch(f"{W}.lire_statistiques", lire),
+        patch(f"{W}.lire_dernieres", AsyncMock(return_value={})),
+        patch(f"{W}.lire_prix_compteurs", AsyncMock(return_value={})),
+    ):
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id({"type": "energy_cost/config"})
+        rep = await client.receive_json()
+    assert rep["success"], rep
+    assert (rep["result"]["a_suivre"], rep["result"]["masquees"]) == ([], [])
+    assert rep["result"]["appareils"][0]["nom"] == "Ryzen"
+    lire.assert_not_awaited()
+
+
 async def test_config_non_charge(hass, entree, hass_ws_client) -> None:
     client = await hass_ws_client(hass)
     await hass.config_entries.async_unload(entree.entry_id)

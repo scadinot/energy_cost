@@ -66,7 +66,8 @@ async def _ecrire(
             msg["id"], {"erreur": {"champ": refus.champ, "message": refus.message}}
         )
         return
-    config = await async_configuration(hass, entry.runtime_data)
+    # Commandes réservées à l'administrateur : configuration complète.
+    config = await async_configuration(hass, entry.runtime_data, admin=True)
     connection.send_result(msg["id"], {"config": config, "id": ident})
 
 
