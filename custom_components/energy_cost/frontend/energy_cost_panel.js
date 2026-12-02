@@ -1106,10 +1106,12 @@ class EnergyCostPanel extends HTMLElement {
     const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
     const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
     const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x));
-    let trouvees = 0;
+    // Toute option qui correspond compte, gardée d'office ou non : « Aucune mesure »
+    // est réservé aux recherches vraiment sans résultat.
+    let trouvees = autres.filter((x) => trouve({ nom: '', statistic_id: x })).length;
     const groupeOptions = (titre, lst) => {
       const gardees = lst.filter((m) => m.statistic_id === v[cle] || trouve(m));
-      trouvees += gardees.filter((m) => m.statistic_id !== v[cle]).length;
+      trouvees += gardees.filter(trouve).length;
       return gardees.length ? `<optgroup label="${titre}">`
         + gardees.map((m) => option(m.statistic_id, `${esc(m.nom)} — ${esc(m.statistic_id)}`, m.statistic_id === v[cle])).join('')
         + '</optgroup>' : '';

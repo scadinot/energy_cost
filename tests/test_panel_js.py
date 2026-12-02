@@ -326,6 +326,8 @@ SCENARIOS_FILTRE = [
         ["clic", "fiche-appareil", "nuc"], ["photo", "ouverte"],
         ["filtrer", "stat_energie", "ENERGIE  eau"], ["options", "stat_energie", "accents"],
         ["saisir", "stat_energie", "sensor.pac_eau_energy"],
+        ["filtrer", "stat_energie", "pac eau"], ["options", "stat_energie", "choisieTrouvee"],
+        ["filtrer", "stat_energie", "nuc"], ["options", "stat_energie", "autreTrouvee"],
         ["filtrer", "stat_energie", "four"], ["options", "stat_energie", "epinglee"],
         ["filtrer", "stat_energie", "zz"], ["options", "stat_energie", "aucune"],
         ["filtrer", "stat_energie", "four"], ENREGISTRER],
@@ -1222,3 +1224,12 @@ def test_echap_dans_la_recherche(rendu):
     r = rendu["filtreEchap"]
     assert 'role="dialog"' in r["photos"]["garde"]
     assert 'role="dialog"' not in r["html"]
+
+
+def test_filtre_aucune_reservee_aux_recherches_vides(rendu):
+    """La mesure choisie ou enregistrée qui correspond compte : pas de « Aucune mesure »."""
+    photos = rendu["filtre"]["photos"]
+    assert _valeurs(photos["choisieTrouvee"]) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    assert _valeurs(photos["autreTrouvee"]) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
+    for nom in ("choisieTrouvee", "autreTrouvee"):
+        assert not [o for o in _options(photos[nom]) if o["inactive"]], nom
