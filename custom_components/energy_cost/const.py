@@ -30,3 +30,12 @@ CONF_NOM = "nom"
 CONF_MEMBRES = "membres"
 CONF_NOM_RESTE = "nom_reste"
 NOM_RESTE_DEFAUT = "Autres"
+
+# Document de configuration (0.4.0) : clés de premier niveau et identifiants.
+DOC_COMPTEURS = "compteurs"
+DOC_APPAREILS = "appareils"
+DOC_GROUPES = "groupes"
+DOC_MASQUEES = "masquees"
+CONF_ID = "id"
+CLE_AVANT = "avant_0_4"
+NOM_NOUVEAU_GROUPE = "Nouveau groupe"
