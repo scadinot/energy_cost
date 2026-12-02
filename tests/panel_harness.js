@@ -153,6 +153,42 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
     result.groupesMuetOuvert = etat(m);
   }
 
+  // Après minuit, aujourd'hui sans heure compilée : l'actualisation relit le jour.
+  const aujourdhui = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+  const minuit = await ouvrir(() => ({ ...donnees.jour, date: aujourdhui, jusqu_a: null }));
+  minuit.el._actualiser();
+  await attendre();
+  result.minuit = etat(minuit);
+  // Jour passé fini : pas de relecture.
+  const passe = await ouvrir(repondre(donnees.jour, donnees.mois));
+  passe.el._actualiser();
+  await attendre();
+  result.passeSansMaj = etat(passe);
+
+  // Détail d'une heure sans prix : « — », pas « 0,00 € ».
+  const inconnuHeure = await ouvrir(repondre(donnees.inconnu, donnees.mois));
+  declencher(inconnuHeure.el, 'click', 'heure', 19);
+  result.inconnuHeure = etat(inconnuHeure);
+
+  if (donnees.groupes) {
+    // Filtre devenu introuvable : le relevé montre la maison, pas « aucune mesure ».
+    const f = await ouvrir(repondre(donnees.groupes, donnees.moisGroupes));
+    declencher(f.el, 'click', 'vue', 'mois');
+    await attendre();
+    declencher(f.el, 'change', 'filtre', 'inexistant');
+    result.filtreDisparu = etat(f);
+
+    // Groupe sans mesure de tout le mois : il se déplie quand même.
+    const gm = await ouvrir(repondre(donnees.groupes, donnees.moisGroupesMuet));
+    declencher(gm.el, 'click', 'vue', 'mois');
+    await attendre();
+    result.moisGroupeMuet = etat(gm);
+    declencher(gm.el, 'click', 'deplier', 'info');
+    result.moisGroupeMuetOuvert = etat(gm);
+  }
+
   for (const [nom, conf] of [['config', donnees.config], ['configSansRef', donnees.configSansRef],
     ['configMaisonMuette', donnees.configMaisonMuette]]) {
     if (!conf) continue;

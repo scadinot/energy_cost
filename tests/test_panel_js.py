@@ -119,6 +119,9 @@ def rendu(tmp_path_factory) -> dict:
         "configSansRef": _config(None),
         # Téléinfo arrêtée depuis 5 h : les compteurs de la maison sont muets.
         "configMaisonMuette": _config(REF, datetime(2026, 12, 1, 15, tzinfo=timezone.utc)),
+        "moisGroupesMuet": _mois([
+            _jour_groupes(_mesure(retirer=["sensor.ryzen_energy", "sensor.shelly_plug_8_energy"]))
+        ]),
         "moisGroupes": _mois([_jour_groupes(), _jour_groupes(_mesure(jour=JOUR_2), jour=JOUR_2)]),
         "mois": json.loads((FIXTURES / "mois_2026_11.json").read_text(encoding="utf-8"))
         if (FIXTURES / "mois_2026_11.json").is_file()
@@ -414,3 +417,38 @@ def test_config_membres_decales_en_etroit(rendu):
     html = rendu["config"]["html"]
     assert ":host([narrow]) .conf-ligne.membre { padding-left: 20px; }" in html
     assert ":host([narrow]) .conf-ligne.membre .nom { padding-left: 0; }" in html
+
+
+def test_actualise_aujourdhui_apres_minuit(rendu):
+    """Ouvert après minuit avant la première heure compilée : relu à l'actualisation."""
+    appels = [c for c in rendu["minuit"]["calls"] if c["type"] == "energy_cost/day"]
+    assert len(appels) == 2
+
+
+def test_pas_d_actualisation_d_un_jour_passe(rendu):
+    assert len(rendu["passeSansMaj"]["calls"]) == 1
+
+
+def test_detail_cout_inconnu(rendu):
+    html = rendu["inconnuHeure"]["html"]
+    parts = html[html.index('<div class="parts">'):]
+    parts = parts[:parts.index("</div>")]
+    assert "0,00" not in parts
+    assert "—" in parts
+
+
+def test_filtre_disparu_montre_la_maison(rendu):
+    html = rendu["filtreDisparu"]["html"]
+    assert '<span class="petit">aucune mesure' not in html
+    assert '<option value="maison" selected>' in html
+
+
+def test_groupe_muet_du_mois_depliable(rendu):
+    assert 'data-action="deplier" data-valeur="info"' in rendu["moisGroupeMuet"]["html"]
+    assert "Odyssey" in _texte(rendu["moisGroupeMuetOuvert"]["html"])
+
+
+def test_ligne_du_mois_annonce_kwh_et_cout(rendu):
+    labels = re.findall(r'aria-label="(Ouvrir le [^"]*)"', rendu["moisGroupes"]["html"])
+    assert labels
+    assert all("kWh" in l and "€" in l for l in labels)
