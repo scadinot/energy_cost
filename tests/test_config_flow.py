@@ -51,6 +51,8 @@ STATS = [
     _stat(ODYSSEY),
     _stat(FILTRATION),
     _stat("sensor.temperature", unit_class="temperature", has_sum=False),
+    # Total monétaire à somme, mais en dollars : pas un coût en euros.
+    {**_stat("sensor.depense_usd", unit_class=None), "statistics_unit_of_measurement": "USD"},
 ]
 
 
@@ -406,7 +408,7 @@ async def test_cout_identique_a_l_index_refuse(hass: HomeAssistant, entree) -> N
 
 
 async def test_cout_non_monetaire_refuse(hass: HomeAssistant, entree) -> None:
-    for cout in ("sensor.temperature", "sensor.inconnu"):
+    for cout in ("sensor.temperature", "sensor.inconnu", "sensor.depense_usd"):
         result = await _reconfigurer_cout(hass, entree, cout)
         assert result["errors"] == {CONF_STAT_COUT: "pas_cout"}, cout
 
