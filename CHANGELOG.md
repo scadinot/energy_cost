@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.5.2] - 2026-12-04
+
+### Corrigé
+
+- Configuration : la poignée « ⋮⋮ » devant chaque carte d'appareil laissait croire qu'on pouvait changer l'ordre des cartes dans une colonne. Cet ordre ne compte pas, puisque Jour et Mois trient par valeur. La poignée disparaît ; la main « attraper » au survol reste, et une ligne au-dessus des colonnes dit ce que fait le glisser : « Glissez un appareil vers une autre colonne pour changer son groupe. »
+
 ## [0.5.1] - 2026-12-04
 
 ### Corrigé

@@ -239,8 +239,8 @@ const STYLE = `
   button.carte-app:hover, button.conf-ligne:hover { background: rgba(127,127,127,0.08); }
   .nom-app { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
   .carte-app .etat { margin-left: auto; }
-  .poignee { color: var(--secondary-text-color); font-size: 16px; letter-spacing: -2px; cursor: grab; }
-  :host([occupe]) .carte-app, :host([occupe]) .mesure, :host([occupe]) .poignee { cursor: not-allowed; }
+  button.carte-app[draggable="true"] { cursor: grab; }
+  :host([occupe]) .carte-app, :host([occupe]) .mesure { cursor: not-allowed; }
   .colonne.nouveau { align-items: center; justify-content: center; min-height: 160px; text-align: center;
     border: 2px dashed var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
   .tete-maison:focus-visible, .carte-app:focus-visible, .tete-colonne:focus-visible, button.conf-ligne:focus-visible,
@@ -653,8 +653,8 @@ class EnergyCostPanel extends HTMLElement {
       return e ? texteEtat(e, derniere, tz) : '';
     };
     const carte = (a, couleur, claire) => {
-      const contenu = (glisser ? '<span class="poignee" aria-hidden="true">⋮⋮</span>' : '')
-        + `<span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>`
+      // Pas de poignée : l'ordre dans une colonne ne se règle pas, seul le groupe change.
+      const contenu = `<span class="pastille${claire ? ' claire' : ''}" style="background:${couleur}"></span>`
         + `<span class="nom-app">${esc(a.nom)}</span>${a.enCours ? '' : etatCarte(a.derniere)}`;
       // Carte déposée, en attente de la réponse : grisée, ni fiche ni glisser.
       if (a.enCours) return `<div class="carte-app en-cours" aria-busy="true">${contenu}</div>`;
@@ -709,6 +709,7 @@ class EnergyCostPanel extends HTMLElement {
         ${this._erreurEcriture ? `<p class="erreur" role="alert">${esc(this._erreurEcriture)}</p>` : ''}
         ${this._carteMaison(c, admin, repereMaison, tz)}
         ${admin ? this._bandeauASuivre(c, glisser) : ''}
+        ${glisser ? '<p class="discret">Glissez un appareil vers une autre colonne pour changer son groupe.</p>' : ''}
         <div class="colonnes-config">${seuls}${groupes}${nouveau}</div>
         ${admin ? '' : '<p class="discret">Consultation seule : seul un administrateur peut modifier la configuration.</p>'}
       </div>`;

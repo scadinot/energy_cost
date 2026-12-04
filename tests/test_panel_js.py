@@ -362,6 +362,11 @@ SCENARIOS_FILTRE = [
 ]
 
 
+def _balisage(html: str) -> str:
+    """Balisage de l'écran sans la feuille de style, dont les sélecteurs citent des attributs."""
+    return re.sub(r"<style>.*?</style>", "", html, flags=re.S)
+
+
 def _texte(html: str) -> str:
     """Texte visible : balises retirées, espaces insécables normalisés."""
     texte = unescape(re.sub(r"<[^>]+>", " ", html))
@@ -700,8 +705,8 @@ def test_config_lecture_seule(rendu):
     """Sans user.is_admin : ni glisser, ni ajout, ni fiche, ni bandeau."""
     for nom in ("configRicheLecture", "configRicheLectureMaison"):
         html = rendu[nom]["html"]
-        assert "draggable" not in html
-        assert "data-glisser" not in html
+        assert "draggable" not in _balisage(html)
+        assert "data-glisser" not in _balisage(html)
         assert not re.search(
             r'data-action="(suivre|masquer|fiche-appareil|fiche-groupe|fiche-compteur|fiche-reglages'
             r'|nouveau-groupe|nouveau-compteur)"', html)
@@ -714,7 +719,7 @@ def test_config_lecture_seule(rendu):
 
 def test_config_etroit_sans_glisser(rendu):
     html = rendu["configRicheEtroit"]["html"]
-    assert "draggable" not in html
+    assert "draggable" not in _balisage(html)
     assert 'data-action="fiche-appareil" data-valeur="c"' in html
     assert 'data-action="suivre"' in html
 
@@ -722,8 +727,33 @@ def test_config_etroit_sans_glisser(rendu):
 def test_config_devenu_etroit_redessine(rendu):
     """La largeur se réduit, écran ouvert : plus rien ne se glisse."""
     html = rendu["configRicheDevenuEtroit"]["html"]
-    assert "draggable" not in html
+    assert "draggable" not in _balisage(html)
     assert 'data-action="fiche-appareil" data-valeur="c"' in html
+
+
+AIDE_GLISSER = "Glissez un appareil vers une autre colonne pour changer son groupe."
+
+
+def test_cartes_sans_poignee(rendu):
+    """L'ordre dans une colonne ne se règle pas : aucune poignée « ⋮⋮ » ne le suggère."""
+    for nom in ("config", "configRiche", "configRicheEtroit", "configRicheLecture"):
+        html = rendu[nom]["html"]
+        assert "⋮⋮" not in html, nom
+        assert "poignee" not in html, nom
+
+
+def test_carte_glissable_au_curseur_main(rendu):
+    """Sans poignée, la carte glissable elle-même montre la main « attraper »."""
+    style = re.search(r"<style>(.*?)</style>", rendu["config"]["html"], re.S).group(1)
+    assert re.search(r'button\.carte-app\[draggable="true"\]\s*\{\s*cursor: grab;\s*\}', style)
+
+
+def test_aide_glisser_entre_colonnes(rendu):
+    """Administrateur en largeur normale : une ligne dit ce que fait le glisser."""
+    assert AIDE_GLISSER in _texte(rendu["config"]["html"])
+    assert AIDE_GLISSER in _texte(rendu["configRiche"]["html"])
+    for nom in ("configRicheEtroit", "configRicheDevenuEtroit", "configRicheLecture"):
+        assert AIDE_GLISSER not in _texte(rendu[nom]["html"]), nom
 
 
 def test_config_maison_repliee_puis_ouverte(rendu):
@@ -1106,12 +1136,12 @@ def test_occupe_second_enregistrement_de_fiche(rendu):
 
 
 def test_curseur_interdit_pendant_l_enregistrement(rendu):
-    """Hôte marqué `occupe` : curseur « interdit » sur les cartes et les poignées."""
+    """Hôte marqué `occupe` : curseur « interdit » sur les cartes et les mesures."""
     style = re.search(r"<style>(.*?)</style>", rendu["config"]["html"], re.S).group(1)
     regle = re.search(r"([^{}]*)\{\s*cursor: not-allowed;\s*\}", style)
     assert regle
     selecteurs = [s.strip() for s in regle.group(1).split(",")]
-    for cible in (".carte-app", ".mesure", ".poignee"):
+    for cible in (".carte-app", ".mesure"):
         assert f":host([occupe]) {cible}" in selecteurs
 
 
