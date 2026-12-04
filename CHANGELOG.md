@@ -10,7 +10,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Corrigé
 
-- Fiches : la recherche de mesure ne montrait pas ce qu'elle trouvait. Elle réduisait bien la liste, mais la liste restait fermée sur la mesure choisie et rien ne changeait à l'écran. Les mesures trouvées s'affichent maintenant sous le champ pendant la frappe ; un clic ou un toucher en choisit une. Au clavier, les flèches passent de la recherche aux résultats, Entrée choisit et Échap revient à la recherche.
+- Fiches : la recherche de mesure ne montrait pas ce qu'elle trouvait. Elle réduisait bien la liste, mais la liste restait fermée sur la mesure choisie et rien ne changeait à l'écran. Les mesures trouvées s'affichent maintenant sous le champ pendant la frappe ; un clic ou un toucher en choisit une. Au clavier, les flèches passent de la recherche aux résultats, Entrée choisit et Échap revient à la recherche. Les lecteurs d'écran annoncent le nombre de mesures trouvées.
 
 ## [0.5.0] - 2026-12-02
 

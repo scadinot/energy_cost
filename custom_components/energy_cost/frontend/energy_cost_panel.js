@@ -1172,16 +1172,31 @@ class EnergyCostPanel extends HTMLElement {
 
   // Mesures trouvées, affichées sous la recherche : la liste fermée ne montre pas le
   // filtrage, ces boutons si. Un clic en choisit une.
-  _resultatsMesures(c, cle, origine) {
+  // Mesures trouvées par la recherche `cle` : [mesure, masquée], ou null sans recherche.
+  _mesuresTrouvees(c, cle, origine) {
     const v = this._fiche.valeurs;
     const mots = this._motsRecherche(cle);
-    if (!mots.length) return '';
+    if (!mots.length) return null;
     const trouve = (m) => correspond(mots, m);
     const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
     const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x))
       .map((x) => ({ nom: '', statistic_id: x }));
-    const lignes = [...autres, ...c.a_suivre].filter(trouve).map((m) => [m, false])
+    return [...autres, ...c.a_suivre].filter(trouve).map((m) => [m, false])
       .concat(c.masquees.filter(trouve).map((m) => [m, true]));
+  }
+
+  // Annonce des lecteurs d'écran : le nombre de mesures trouvées, sans lire la liste.
+  _statutRecherche(c, cle, origine) {
+    const lignes = this._mesuresTrouvees(c, cle, origine);
+    if (!lignes) return '';
+    if (!lignes.length) return MSG_AUCUNE_MESURE;
+    return lignes.length === 1 ? '1 mesure trouvée' : `${lignes.length} mesures trouvées`;
+  }
+
+  _resultatsMesures(c, cle, origine) {
+    const v = this._fiche.valeurs;
+    const lignes = this._mesuresTrouvees(c, cle, origine);
+    if (!lignes) return '';
     if (!lignes.length) return `<p class="discret">${MSG_AUCUNE_MESURE}</p>`;
     return lignes.map(([m, masquee]) => {
       const choisie = m.statistic_id === v[cle];
@@ -1247,6 +1262,8 @@ class EnergyCostPanel extends HTMLElement {
     const element = (id) => this.shadowRoot.getElementById && this.shadowRoot.getElementById(id);
     const resultats = element(`resultats-${cle}`);
     if (resultats) resultats.innerHTML = this._resultatsMesures(this._config, cle, origine);
+    const statut = element(`statut-${cle}`);
+    if (statut) statut.innerHTML = this._statutRecherche(this._config, cle, origine);
     const liste = element(`fiche-${cle}`);
     if (liste) liste.innerHTML = this._optionsMesures(this._config, cle, origine);
   }
@@ -1282,6 +1299,7 @@ class EnergyCostPanel extends HTMLElement {
         + ' autocomplete="off" spellcheck="false">'
         + `<div class="resultats" id="resultats-${cle}" role="group" aria-label="Mesures trouvées">`
         + `${this._resultatsMesures(c, cle, origine)}</div>`
+        + `<p class="vh" role="status" id="statut-${cle}">${this._statutRecherche(c, cle, origine)}</p>`
         + liste(cle, this._optionsMesures(c, cle, origine));
     };
 

@@ -287,6 +287,10 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
       else if (genre === 'toucheFiltre') toucher(c.el, 'Escape', a, b);
       else if (genre === 'filtrer') filtrer(c.el, a, b);
       else if (genre === 'choisir') choisir(c.el, a, b);
+      else if (genre === 'statut') {
+        const zone = c.el.shadowRoot.elements[`statut-${a}`];
+        photos[b] = zone ? zone.innerHTML : null;
+      }
       else if (genre === 'resultats') {
         const liste = c.el.shadowRoot.elements[`resultats-${a}`];
         photos[b] = liste ? liste.innerHTML : null;
