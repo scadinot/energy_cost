@@ -98,6 +98,12 @@ function filtrer(el, cle, valeur) {
   const ev = { target: { ...t, closest: () => t } };
   for (const fn of el.shadowRoot.listeners.input || []) fn(ev);
 }
+// Clic sur une mesure trouvée par la recherche `cle` (`data-action="choisir-mesure"`).
+function choisir(el, cle, mesure) {
+  const t = { dataset: { action: 'choisir-mesure', valeur: cle, mesure } };
+  const ev = { target: { ...t, closest: () => t } };
+  for (const fn of el.shadowRoot.listeners.click || []) fn(ev);
+}
 // Touche du clavier (Échap…), hors champ ou dans la recherche `cle` qui contient `valeur`.
 function toucher(el, key, cle, valeur) {
   const t = cle === undefined ? { closest: () => null }
@@ -280,6 +286,15 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
       else if (genre === 'touche') toucher(c.el, a);
       else if (genre === 'toucheFiltre') toucher(c.el, 'Escape', a, b);
       else if (genre === 'filtrer') filtrer(c.el, a, b);
+      else if (genre === 'choisir') choisir(c.el, a, b);
+      else if (genre === 'statut') {
+        const zone = c.el.shadowRoot.elements[`statut-${a}`];
+        photos[b] = zone ? zone.innerHTML : null;
+      }
+      else if (genre === 'resultats') {
+        const liste = c.el.shadowRoot.elements[`resultats-${a}`];
+        photos[b] = liste ? liste.innerHTML : null;
+      }
       else if (genre === 'options') {
         const sel = c.el.shadowRoot.elements[`fiche-${a}`];
         photos[b] = sel ? sel.innerHTML : null;

@@ -335,6 +335,25 @@ SCENARIOS_FILTRE = [
     {"nom": "filtreEchappe", "donnees": "ecrFiltre", "admin": True, "etapes": [
         ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", '<b>"'], ENREGISTRER],
      "ecritures": REFUS_MESURE},
+    # Résultats visibles sous la recherche, choisis d'un clic.
+    {"nom": "filtreListe", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["photo", "ouverte"],
+        ["filtrer", "stat_energie", "ENERGIE  eau"], ["resultats", "stat_energie", "accents"],
+        ["statut", "stat_energie", "statutUne"],
+        ["filtrer", "stat_energie", "vieux"], ["resultats", "stat_energie", "masquee"],
+        ["filtrer", "stat_energie", "nuc"], ["resultats", "stat_energie", "actuelle"],
+        ["filtrer", "stat_energie", "zz"], ["resultats", "stat_energie", "aucune"],
+        ["statut", "stat_energie", "statutAucune"],
+        ["filtrer", "stat_energie", ""], ["resultats", "stat_energie", "videe"],
+        ["statut", "stat_energie", "statutVide"],
+        ["filtrer", "stat_energie", "four"], ["choisir", "stat_energie", "sensor.four_energy"],
+        ["photo", "choisie"], ENREGISTRER],
+     "ecritures": REFUS_MESURE},
+    # Choix dans la liste déroulante pendant une recherche : les résultats suivent.
+    {"nom": "filtreChangement", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "energy"],
+        ["statut", "stat_energie", "statutPlusieurs"],
+        ["saisir", "stat_energie", "sensor.four_energy"], ["resultats", "stat_energie", "apres"]]},
     {"nom": "filtreEchap", "donnees": "ecrFiltre", "admin": True, "etapes": [
         ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "four"],
         ["toucheFiltre", "stat_energie", "four"], ["photo", "garde"],
@@ -1172,7 +1191,7 @@ def test_filtre_dans_les_fiches_de_mesure(rendu):
                   rendu["ecrNouveauCompteur"]["photos"]["ouverte"]):
         champ = re.search(r'<input [^>]*data-action="filtre-mesure"[^>]*>', _fiche(fiche)).group(0)
         assert 'type="search"' in champ and 'data-valeur="stat_energie"' in champ
-        assert 'aria-controls="fiche-stat_energie"' in champ
+        assert 'aria-controls="resultats-stat_energie fiche-stat_energie"' in champ
         assert 'value=""' in champ
     assert "filtre-mesure" not in _fiche(rendu["ecrReglagesVide"]["photos"]["ouverte"])
 
@@ -1238,3 +1257,77 @@ def test_filtre_aucune_reservee_aux_recherches_vides(rendu):
     assert _valeurs(photos["autreTrouvee"]) == {"sensor.nuc_energy", "sensor.pac_eau_energy"}
     for nom in ("choisieTrouvee", "autreTrouvee"):
         assert not [o for o in _options(photos[nom]) if o["inactive"]], nom
+
+
+def _resultats(html: str) -> list[dict]:
+    """Mesures trouvées sous la recherche : identifiant, texte, actuellement choisie."""
+    return [
+        {"mesure": unescape(m.group(1)), "texte": _texte(m.group(3)).strip(), "choisie": 'aria-pressed="true"' in m.group(2)}
+        for m in re.finditer(r'<button [^>]*data-action="choisir-mesure"[^>]*data-mesure="([^"]*)"([^>]*)>(.*?)</button>', html, re.S)
+    ]
+
+
+def _bloc_resultats(fiche: str) -> str:
+    return re.search(r'<div [^>]*id="resultats-stat_energie"[^>]*>(.*?)</div>', fiche, re.S).group(1)
+
+
+def test_resultats_vides_sans_recherche(rendu):
+    """Sans recherche, la zone des résultats existe (mise à jour sur place) mais reste vide."""
+    assert _bloc_resultats(_fiche(rendu["filtreListe"]["photos"]["ouverte"])) == ""
+    assert rendu["filtreListe"]["photos"]["videe"] == ""
+
+
+def test_resultats_visibles_pendant_la_frappe(rendu):
+    """Les mesures trouvées s'affichent sous le champ, avec leur nom et leur identifiant."""
+    accents = _resultats(rendu["filtreListe"]["photos"]["accents"])
+    assert [r["mesure"] for r in accents] == ["sensor.pac_eau_energy"]
+    assert "PAC Énergie eau" in accents[0]["texte"] and "sensor.pac_eau_energy" in accents[0]["texte"]
+    assert not accents[0]["choisie"]
+
+
+def test_resultats_signalent_les_masquees(rendu):
+    masquee = _resultats(rendu["filtreListe"]["photos"]["masquee"])
+    assert [r["mesure"] for r in masquee] == ["sensor.vieux_energy"]
+    assert "masquée" in masquee[0]["texte"]
+
+
+def test_resultats_marquent_la_mesure_actuelle(rendu):
+    actuelle = _resultats(rendu["filtreListe"]["photos"]["actuelle"])
+    assert [(r["mesure"], r["choisie"]) for r in actuelle] == [("sensor.nuc_energy", True)]
+
+
+def test_resultats_sans_correspondance(rendu):
+    aucune = rendu["filtreListe"]["photos"]["aucune"]
+    assert _resultats(aucune) == []
+    assert MSG_AUCUNE in _texte(aucune)
+
+
+def test_choisir_un_resultat(rendu):
+    """Un clic sur un résultat le choisit, vide la recherche et referme les résultats."""
+    r = rendu["filtreListe"]
+    fiche = _fiche(r["photos"]["choisie"])
+    assert [o["valeur"] for o in _options(_select_mesure(fiche)) if o["choisie"]] == ["sensor.four_energy"]
+    assert re.search(r'<input [^>]*data-action="filtre-mesure"[^>]*value=""', fiche)
+    assert _bloc_resultats(fiche) == ""
+    assert _ecritures(r) == [{
+        "type": "energy_cost/appareil/enregistrer", "ident": "nuc", "nom": "NUC",
+        "stat_energie": "sensor.four_energy", "groupe": None,
+    }]
+
+
+def test_resultats_suivent_la_liste(rendu):
+    """Une mesure choisie dans la liste pendant la recherche est celle marquée dans les résultats."""
+    apres = _resultats(rendu["filtreChangement"]["photos"]["apres"])
+    assert [r["mesure"] for r in apres if r["choisie"]] == ["sensor.four_energy"]
+    assert "sensor.nuc_energy" in [r["mesure"] for r in apres]
+
+
+def test_resultats_annonces_aux_lecteurs_d_ecran(rendu):
+    """Une zone de statut, toujours présente, annonce le nombre de mesures trouvées."""
+    fiche = _fiche(rendu["filtreListe"]["photos"]["ouverte"])
+    assert re.search(r'<p class="vh" role="status" id="statut-stat_energie"></p>', fiche)
+    photos = rendu["filtreListe"]["photos"]
+    assert photos["statutUne"] == "1 mesure trouvée"
+    assert photos["statutAucune"] == MSG_AUCUNE
+    assert photos["statutVide"] == ""
+    assert rendu["filtreChangement"]["photos"]["statutPlusieurs"] == "5 mesures trouvées"

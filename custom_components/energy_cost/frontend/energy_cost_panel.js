@@ -57,6 +57,8 @@ const pourcent = (p) => {
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Texte comparé par la recherche : sans casse ni accents (« Énergie » = « energie »).
 const normaliser = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// Mesure trouvée par une recherche : chaque mot apparaît dans son nom ou son identifiant.
+const correspond = (mots, m) => mots.every((x) => normaliser(`${m.nom} ${m.statistic_id}`).includes(x));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* --------------------------------------------------------------- dates */
@@ -258,6 +260,17 @@ const STYLE = `
   .saisie { min-height: 44px; padding: 0 10px; border: 1px solid var(--divider-color); border-radius: 8px;
     background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
   .champ [aria-invalid="true"] { border-color: var(--error-color); }
+  .resultats { display: flex; flex-direction: column; max-height: 15.5em; overflow-y: auto;
+    border: 1px solid var(--divider-color); border-radius: 8px; }
+  .resultats:empty { display: none; }
+  .resultats > p { padding: 10px; }
+  .resultat { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+    min-height: 44px; padding: 6px 10px; border: 0; border-top: 1px solid var(--divider-color);
+    background: none; color: var(--primary-text-color); font: inherit; text-align: left; cursor: pointer; }
+  .resultat:first-child { border-top: 0; }
+  .resultat:hover { background: rgba(127,127,127,0.12); }
+  .resultat[aria-pressed="true"] { box-shadow: inset 3px 0 var(--primary-color); }
+  .resultat:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
   .champ .erreur { font-size: 13px; }
   .confirmation { padding: 12px; border-radius: 8px; background: rgba(127,127,127,0.12); line-height: 1.5; }
   .actions-fiche { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -468,6 +481,8 @@ class EnergyCostPanel extends HTMLElement {
       this._rendre();
     } else if (FICHES[action]) {
       this._ouvrirFiche(FICHES[action], valeur === undefined ? null : valeur, { action, valeur });
+    } else if (action === 'choisir-mesure') {
+      this._choisirMesure(valeur, cible.dataset.mesure);
     } else if (action === 'fiche-enregistrer') {
       this._enregistrerFiche();
     } else if (action === 'fiche-supprimer' || action === 'fiche-annuler') {
@@ -495,16 +510,36 @@ class EnergyCostPanel extends HTMLElement {
       this._rendre();
     } else if (t && t.dataset && t.dataset.action === 'champ' && this._fiche) {
       // Sans redessin, pour garder le focus ; la valeur sert au message et au prochain dessin.
-      this._fiche.valeurs[t.dataset.valeur] = t.value;
+      const cle = t.dataset.valeur;
+      this._fiche.valeurs[cle] = t.value;
+      // Recherche en cours : les résultats marquent la mesure qui sera enregistrée.
+      if (this._fiche.filtres && this._fiche.filtres[cle]) this._actualiserRecherche(cle);
     }
   }
 
   _surTouche(ev) {
+    const t = ev.target;
+    const action = t && t.dataset && t.dataset.action;
+    const recherche = action === 'filtre-mesure' || action === 'choisir-mesure';
+    if (recherche && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      if (this._parcourirResultats(t, ev.key === 'ArrowDown' ? 1 : -1) && ev.preventDefault) ev.preventDefault();
+      return;
+    }
     if (ev.key !== 'Escape') return;
+    // Échap sur un résultat revient à la recherche et la vide.
+    if (action === 'choisir-mesure') {
+      const champ = this._champRecherche(t.dataset.valeur);
+      if (champ) {
+        if (ev.preventDefault) ev.preventDefault();
+        champ.value = '';
+        this._surSaisie({ target: champ });
+        if (champ.focus) champ.focus();
+        return;
+      }
+    }
     // Échap dans une recherche non vide la vide, sans fermer la fiche. Le panneau le fait
     // lui-même : tous les navigateurs ne vident pas un champ `search` sur Échap.
-    const t = ev.target;
-    if (t && t.dataset && t.dataset.action === 'filtre-mesure' && t.value) {
+    if (action === 'filtre-mesure' && t.value) {
       if (ev.preventDefault) ev.preventDefault();
       t.value = '';
       this._surSaisie({ target: t });
@@ -1108,8 +1143,8 @@ class EnergyCostPanel extends HTMLElement {
     let vide = null;
     if (f.type === 'groupe') vide = 'Aucun compteur';
     else if (f.type === 'compteur' && f.id == null) vide = 'Choisir une mesure…';
-    const mots = normaliser((f.filtres && f.filtres[cle]) || '').split(/\s+/).filter(Boolean);
-    const trouve = (m) => mots.every((x) => normaliser(`${m.nom} ${m.statistic_id}`).includes(x));
+    const mots = this._motsRecherche(cle);
+    const trouve = (m) => correspond(mots, m);
     const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
     const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
     const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x));
@@ -1130,17 +1165,107 @@ class EnergyCostPanel extends HTMLElement {
       + groupes;
   }
 
-  // Frappe dans une recherche de mesure : seule la liste change, le champ garde le focus.
+  _motsRecherche(cle) {
+    const f = this._fiche;
+    return normaliser((f.filtres && f.filtres[cle]) || '').split(/\s+/).filter(Boolean);
+  }
+
+  // Mesures trouvées, affichées sous la recherche : la liste fermée ne montre pas le
+  // filtrage, ces boutons si. Un clic en choisit une.
+  // Mesures trouvées par la recherche `cle` : [mesure, masquée], ou null sans recherche.
+  _mesuresTrouvees(c, cle, origine) {
+    const v = this._fiche.valeurs;
+    const mots = this._motsRecherche(cle);
+    if (!mots.length) return null;
+    const trouve = (m) => correspond(mots, m);
+    const proposees = [...c.a_suivre, ...c.masquees].map((m) => m.statistic_id);
+    const autres = [...new Set([origine[cle], v[cle]])].filter((x) => x && !proposees.includes(x))
+      .map((x) => ({ nom: '', statistic_id: x }));
+    return [...autres, ...c.a_suivre].filter(trouve).map((m) => [m, false])
+      .concat(c.masquees.filter(trouve).map((m) => [m, true]));
+  }
+
+  // Annonce des lecteurs d'écran : le nombre de mesures trouvées, sans lire la liste.
+  _statutRecherche(c, cle, origine) {
+    const lignes = this._mesuresTrouvees(c, cle, origine);
+    if (!lignes) return '';
+    if (!lignes.length) return MSG_AUCUNE_MESURE;
+    return lignes.length === 1 ? '1 mesure trouvée' : `${lignes.length} mesures trouvées`;
+  }
+
+  _resultatsMesures(c, cle, origine) {
+    const v = this._fiche.valeurs;
+    const lignes = this._mesuresTrouvees(c, cle, origine);
+    if (!lignes) return '';
+    if (!lignes.length) return `<p class="discret">${MSG_AUCUNE_MESURE}</p>`;
+    return lignes.map(([m, masquee]) => {
+      const choisie = m.statistic_id === v[cle];
+      return `<button type="button" class="resultat" data-action="choisir-mesure" data-valeur="${cle}"`
+        + ` data-mesure="${esc(m.statistic_id)}" aria-pressed="${choisie}">`
+        + (m.nom ? `<span>${esc(m.nom)}</span>` : '')
+        + `<span class="stat">${esc(m.statistic_id)}</span>`
+        + (choisie ? '<span class="discret">mesure choisie</span>' : '')
+        + (masquee ? '<span class="discret">masquée</span>' : '')
+        + '</button>';
+    }).join('');
+  }
+
+  _champRecherche(cle) {
+    return this.shadowRoot.querySelector
+      && this.shadowRoot.querySelector(`[data-action="filtre-mesure"][data-valeur="${cle}"]`);
+  }
+
+  // Flèches : de la recherche au premier résultat, d'un résultat à l'autre, et retour.
+  // Renvoie vrai si le focus a bougé (la touche ne fait alors rien d'autre).
+  _parcourirResultats(t, pas) {
+    const cle = t.dataset.valeur;
+    const zone = this.shadowRoot.getElementById && this.shadowRoot.getElementById(`resultats-${cle}`);
+    if (!zone || !zone.querySelectorAll) return false;
+    const boutons = [...zone.querySelectorAll('[data-action="choisir-mesure"]')];
+    const i = boutons.indexOf(t); // -1 : depuis la recherche
+    const suivant = i + pas;
+    if (i < 0 && pas < 0) return false;
+    if (suivant < 0) {
+      const champ = this._champRecherche(cle);
+      if (champ && champ.focus) champ.focus();
+      return true;
+    }
+    if (suivant >= boutons.length) return boutons.length > 0;
+    boutons[suivant].focus();
+    return true;
+  }
+
+  _choisirMesure(cle, mesure) {
+    const f = this._fiche;
+    if (!f || !mesure) return;
+    f.valeurs[cle] = mesure;
+    f.filtres = { ...f.filtres, [cle]: '' };
+    this._rendre();
+    this._focaliser(`[role="dialog"] #fiche-${cle}`);
+  }
+
+  // Frappe dans une recherche de mesure : seuls les résultats et la liste changent, le
+  // champ garde le focus.
   _surSaisie(ev) {
     const t = ev.target;
     if (!(t && t.dataset && t.dataset.action === 'filtre-mesure' && this._fiche && this._config)) return;
     const cle = t.dataset.valeur;
     this._fiche.filtres = { ...this._fiche.filtres, [cle]: t.value };
-    const liste = this.shadowRoot.getElementById && this.shadowRoot.getElementById(`fiche-${cle}`);
-    if (!liste) return;
+    this._actualiserRecherche(cle);
+  }
+
+  // Résultats et liste de la recherche `cle`, réécrits sur place.
+  _actualiserRecherche(cle) {
+    if (!this._config) return;
     const f = this._fiche;
     const origine = (f.id != null && this._valeursFiche(f.type, f.id)) || {};
-    liste.innerHTML = this._optionsMesures(this._config, cle, origine);
+    const element = (id) => this.shadowRoot.getElementById && this.shadowRoot.getElementById(id);
+    const resultats = element(`resultats-${cle}`);
+    if (resultats) resultats.innerHTML = this._resultatsMesures(this._config, cle, origine);
+    const statut = element(`statut-${cle}`);
+    if (statut) statut.innerHTML = this._statutRecherche(this._config, cle, origine);
+    const liste = element(`fiche-${cle}`);
+    if (liste) liste.innerHTML = this._optionsMesures(this._config, cle, origine);
   }
 
   _rendreFiche(c) {
@@ -1164,12 +1289,17 @@ class EnergyCostPanel extends HTMLElement {
       + ` value="${esc(v[cle] == null ? '' : v[cle])}"${extra}>`;
     const option = (valeur, libelle, choisie) => `<option value="${esc(valeur)}"${choisie ? ' selected' : ''}>${libelle}</option>`;
     const liste = (cle, options) => `<select ${attributs(cle)}>${options}</select>`;
-    // Mesure : une recherche, puis la liste (mise à jour sur place pendant la frappe).
+    // Mesure : une recherche, les mesures trouvées, puis la liste (les deux mis à jour sur
+    // place pendant la frappe).
     const mesures = (cle) => {
       const filtre = (f.filtres && f.filtres[cle]) || '';
       return `<input type="search" class="saisie" data-action="filtre-mesure" data-valeur="${cle}"`
         + ` value="${esc(filtre)}" placeholder="Rechercher par nom ou identifiant…"`
-        + ` aria-label="Rechercher une mesure" aria-controls="fiche-${cle}" autocomplete="off" spellcheck="false">`
+        + ` aria-label="Rechercher une mesure" aria-controls="resultats-${cle} fiche-${cle}"`
+        + ' autocomplete="off" spellcheck="false">'
+        + `<div class="resultats" id="resultats-${cle}" role="group" aria-label="Mesures trouvées">`
+        + `${this._resultatsMesures(c, cle, origine)}</div>`
+        + `<p class="vh" role="status" id="statut-${cle}">${this._statutRecherche(c, cle, origine)}</p>`
         + liste(cle, this._optionsMesures(c, cle, origine));
     };
 
