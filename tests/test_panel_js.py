@@ -346,6 +346,10 @@ SCENARIOS_FILTRE = [
         ["filtrer", "stat_energie", "four"], ["choisir", "stat_energie", "sensor.four_energy"],
         ["photo", "choisie"], ENREGISTRER],
      "ecritures": REFUS_MESURE},
+    # Choix dans la liste déroulante pendant une recherche : les résultats suivent.
+    {"nom": "filtreChangement", "donnees": "ecrFiltre", "admin": True, "etapes": [
+        ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "energy"],
+        ["saisir", "stat_energie", "sensor.four_energy"], ["resultats", "stat_energie", "apres"]]},
     {"nom": "filtreEchap", "donnees": "ecrFiltre", "admin": True, "etapes": [
         ["clic", "fiche-appareil", "nuc"], ["filtrer", "stat_energie", "four"],
         ["toucheFiltre", "stat_energie", "four"], ["photo", "garde"],
@@ -1305,3 +1309,10 @@ def test_choisir_un_resultat(rendu):
         "type": "energy_cost/appareil/enregistrer", "ident": "nuc", "nom": "NUC",
         "stat_energie": "sensor.four_energy", "groupe": None,
     }]
+
+
+def test_resultats_suivent_la_liste(rendu):
+    """Une mesure choisie dans la liste pendant la recherche est celle marquée dans les résultats."""
+    apres = _resultats(rendu["filtreChangement"]["photos"]["apres"])
+    assert [r["mesure"] for r in apres if r["choisie"]] == ["sensor.four_energy"]
+    assert "sensor.nuc_energy" in [r["mesure"] for r in apres]

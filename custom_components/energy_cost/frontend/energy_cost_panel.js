@@ -510,7 +510,10 @@ class EnergyCostPanel extends HTMLElement {
       this._rendre();
     } else if (t && t.dataset && t.dataset.action === 'champ' && this._fiche) {
       // Sans redessin, pour garder le focus ; la valeur sert au message et au prochain dessin.
-      this._fiche.valeurs[t.dataset.valeur] = t.value;
+      const cle = t.dataset.valeur;
+      this._fiche.valeurs[cle] = t.value;
+      // Recherche en cours : les résultats marquent la mesure qui sera enregistrée.
+      if (this._fiche.filtres && this._fiche.filtres[cle]) this._actualiserRecherche(cle);
     }
   }
 
@@ -1233,6 +1236,12 @@ class EnergyCostPanel extends HTMLElement {
     if (!(t && t.dataset && t.dataset.action === 'filtre-mesure' && this._fiche && this._config)) return;
     const cle = t.dataset.valeur;
     this._fiche.filtres = { ...this._fiche.filtres, [cle]: t.value };
+    this._actualiserRecherche(cle);
+  }
+
+  // Résultats et liste de la recherche `cle`, réécrits sur place.
+  _actualiserRecherche(cle) {
+    if (!this._config) return;
     const f = this._fiche;
     const origine = (f.id != null && this._valeursFiche(f.type, f.id)) || {};
     const element = (id) => this.shadowRoot.getElementById && this.shadowRoot.getElementById(id);
