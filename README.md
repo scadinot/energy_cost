@@ -71,7 +71,7 @@ Toute la configuration se fait dans l'écran **Configuration** du panneau Energy
 
 À la mise à jour, la configuration de la 0.3.x est reprise toute seule : compteurs, appareils, groupes, abonnement et plafond, avec leurs identifiants. L'ancienne forme est gardée en copie dans les données de l'entrée (clé `avant_0_4`), au cas où il faudrait la reconstruire à la main.
 
-Seul un **administrateur** modifie la configuration ; lui seul voit aussi le bandeau **Nouvelles mesures** et « Voir les masquées ». Les autres utilisateurs voient les colonnes et la carte **Maison** en consultation seule, avec la mention « Consultation seule : seul un administrateur peut modifier la configuration. » : ni poignées, ni boutons d'ajout, et aucune fiche ne s'ouvre.
+Seul un **administrateur** modifie la configuration ; lui seul voit aussi le bandeau **Nouvelles mesures** et « Voir les masquées ». Les autres utilisateurs voient les colonnes et la carte **Maison** en consultation seule, avec la mention « Consultation seule : seul un administrateur peut modifier la configuration. » : rien ne se glisse, il n'y a pas de bouton d'ajout et aucune fiche ne s'ouvre.
 
 ### Compteurs de la maison
 
@@ -114,7 +114,7 @@ Avec un compteur, le groupe vaut à chaque heure le plus grand du compteur et de
 
 Dans l'écran Configuration, chaque groupe est une colonne, après la colonne « Appareils seuls » :
 
-- **Glisser-déposer** : glissez un appareil vers une autre colonne pour le changer de groupe. Déposé sur « Nouveau groupe », il y crée un groupe dont la fiche s'ouvre pour le nommer. La carte reste à sa nouvelle place, grisée, pendant l'enregistrement ; en cas d'erreur, elle revient et le message s'affiche.
+- **Glisser-déposer** : glissez un appareil vers une autre colonne pour le changer de groupe. L'ordre des cartes dans une colonne ne se règle pas : Jour et Mois trient par valeur. Déposé sur « Nouveau groupe », il y crée un groupe dont la fiche s'ouvre pour le nommer. La carte reste à sa nouvelle place, grisée, pendant l'enregistrement ; en cas d'erreur, elle revient et le message s'affiche.
 - Un clic sur le titre d'une colonne ouvre la **fiche du groupe** : nom, compteur, nom du reste, « Supprimer ». Supprimer un groupe ne supprime pas ses membres : ils redeviennent des appareils seuls.
 - Un **groupe vide** (sans compteur ni membre) est gardé et affiché, avec une pastille neutre, pour y déposer des appareils. Le calcul l'ignore : il n'apparaît pas dans Jour et Mois.
 
