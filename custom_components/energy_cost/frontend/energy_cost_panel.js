@@ -333,6 +333,10 @@ class EnergyCostPanel extends HTMLElement {
     this._erreur = null;
     this._chargement = false;
     this._jeton = 0;
+    // Connexion WebSocket écoutée : à son retour (onglet revenu au premier plan…),
+    // un écran resté en erreur se relit seul.
+    this._connexion = null;
+    this._surReconnexion = () => { if (this._erreur) this._charger(); };
     this.shadowRoot.addEventListener('click', (ev) => this._surClic(ev));
     this.shadowRoot.addEventListener('change', (ev) => this._surChangement(ev));
     this.shadowRoot.addEventListener('input', (ev) => this._surSaisie(ev));
@@ -349,6 +353,7 @@ class EnergyCostPanel extends HTMLElement {
     this._hass = hass;
     const menu = this.shadowRoot.querySelector && this.shadowRoot.querySelector('ha-menu-button');
     if (menu) menu.hass = hass;
+    this._ecouterConnexion();
     if (premier) {
       this._date = this._aujourdhui();
       this._charger();
@@ -370,6 +375,24 @@ class EnergyCostPanel extends HTMLElement {
   connectedCallback() {
     // La journée en cours se complète d'heure en heure : on la relit.
     this._minuterie = setInterval(() => this._actualiser(), 15 * 60 * 1000);
+    this._ecouterConnexion();
+  }
+
+  // Une seule écoute, sur la connexion courante : HA renvoie `hass` à chaque
+  // changement d'état, et une nouvelle connexion remplace l'ancienne.
+  _ecouterConnexion() {
+    const cx = (this._hass && this._hass.connection) || null;
+    if (cx === this._connexion) return;
+    this._oublierConnexion();
+    if (!cx || typeof cx.addEventListener !== 'function') return;
+    this._connexion = cx;
+    cx.addEventListener('ready', this._surReconnexion);
+  }
+
+  _oublierConnexion() {
+    const cx = this._connexion;
+    if (cx && typeof cx.removeEventListener === 'function') cx.removeEventListener('ready', this._surReconnexion);
+    this._connexion = null;
   }
 
   _actualiser() {
@@ -378,7 +401,10 @@ class EnergyCostPanel extends HTMLElement {
     if (this._vue !== 'jour' || !this._jour) return;
     if (this._jour.jusqu_a != null || this._date === this._aujourdhui()) this._charger();
   }
-  disconnectedCallback() { clearInterval(this._minuterie); }
+  disconnectedCallback() {
+    clearInterval(this._minuterie);
+    this._oublierConnexion();
+  }
 
   _aujourdhui() {
     const tz = this._hass && this._hass.config && this._hass.config.time_zone;
@@ -418,7 +444,7 @@ class EnergyCostPanel extends HTMLElement {
       }
     } catch (e) {
       if (jeton !== this._jeton) return;
-      this._erreur = (e && (e.message || e.code)) || String(e);
+      this._erreur = detailErreur(e);
     }
     this._chargement = false;
     this._rendre();
@@ -1856,13 +1882,28 @@ function nombreSaisi(s) {
 
 const nombreAffiche = (x) => (x == null ? '' : String(x).replace('.', ','));
 
+// Code de home-assistant-js-websocket pour une connexion coupée (ERR_CONNECTION_LOST).
+const ERR_CONNEXION_PERDUE = 3;
+
+// Détail d'un appel WebSocket rejeté. HA rejette avec `{code, message}` ; une connexion
+// coupée (onglet en arrière-plan) rejette avec le message de résultat entier,
+// `{type: 'result', success: false, error: {code: 3, message: 'Connection lost'}}`,
+// ou avec le seul code.
+function detailErreur(e) {
+  const err = e && typeof e === 'object' && e.error && typeof e.error === 'object' ? e.error : e;
+  if (err === ERR_CONNEXION_PERDUE || (err && err.code === ERR_CONNEXION_PERDUE)) {
+    return 'connexion à Home Assistant perdue';
+  }
+  const detail = err && (err.message || err.code);
+  return typeof detail === 'string' || typeof detail === 'number' ? String(detail) : String(err);
+}
+
 // Échec d'un appel WebSocket (`{code, message}` de HA, souvent en anglais) : phrase française.
 function messageEchec(e) {
   if (e && e.code === 'unauthorized') {
     return "L'enregistrement a échoué : seul un administrateur peut modifier la configuration.";
   }
-  const detail = (e && (e.message || e.code)) || String(e);
-  return `L'enregistrement a échoué : ${detail}`;
+  return `L'enregistrement a échoué : ${detailErreur(e)}`;
 }
 
 function premierNiveau(appareils) {

@@ -6,6 +6,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ## [Non publié]
 
+## [0.5.3] - 2026-12-17
+
+### Corrigé
+
+- En revenant sur un onglet du navigateur resté en arrière-plan, le panneau affichait « Données indisponibles : [object Object] » jusqu'à un F5 ou un clic sur « Aujourd'hui ». Home Assistant coupe sa connexion quand l'onglet est caché, et l'actualisation automatique du jour tombait pendant la coupure. Le message dit maintenant « connexion à Home Assistant perdue », et l'écran se relit seul dès que la connexion revient. Une écriture coupée de la même façon affiche aussi ce message.
+
 ## [0.5.2] - 2026-12-04
 
 ### Corrigé
