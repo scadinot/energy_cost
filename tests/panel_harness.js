@@ -112,8 +112,24 @@ function toucher(el, key, cle, valeur) {
   for (const fn of el.shadowRoot.listeners.keydown || []) fn(ev);
 }
 
-// `admin` : utilisateur administrateur (hass.user.is_admin) ; `narrow` : largeur étroite.
-async function ouvrir(reponse, { admin = false, narrow = false } = {}) {
+// Rejet réel de `callWS` quand la connexion à HA est coupée (onglet en arrière-plan) :
+// un message de résultat, sans `message` au premier niveau.
+const PERDUE = { type: 'result', success: false, error: { code: 3, message: 'Connection lost' } };
+
+// Connexion WebSocket simulée : écoutes relevées, `emettre` déclenche un événement.
+function fausseConnexion() {
+  const ecoutes = {};
+  return {
+    ecoutes,
+    addEventListener: (type, fn) => { (ecoutes[type] = ecoutes[type] || []).push(fn); },
+    removeEventListener: (type, fn) => { ecoutes[type] = (ecoutes[type] || []).filter((f) => f !== fn); },
+    emettre: (type) => { for (const fn of ecoutes[type] || []) fn(); },
+  };
+}
+
+// `admin` : utilisateur administrateur (hass.user.is_admin) ; `narrow` : largeur étroite ;
+// `connexion` : connexion WebSocket simulée (`hass.connection`).
+async function ouvrir(reponse, { admin = false, narrow = false, connexion = null } = {}) {
   const calls = [];
   const el = new Panel();
   el.panel = { config: {} };
@@ -122,6 +138,7 @@ async function ouvrir(reponse, { admin = false, narrow = false } = {}) {
     language: 'fr',
     ...(admin ? { user: { is_admin: true } } : {}),
     config: { time_zone: 'Europe/Paris' },
+    ...(connexion ? { connection: connexion } : {}),
     callWS: (msg) => {
       calls.push(msg);
       try {
@@ -164,6 +181,36 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
   const erreur = await ouvrir(() => { throw new Error('boom'); });
   await attendre();
   result.erreur = etat(erreur);
+
+  // Connexion coupée pendant une lecture (onglet en arrière-plan), puis rétablie.
+  {
+    let coupee = true;
+    const cx = fausseConnexion();
+    const p = await ouvrir((msg) => {
+      if (coupee) throw PERDUE;
+      return repondre(donnees.jour, donnees.mois)(msg);
+    }, { connexion: cx });
+    await attendre();
+    result.connexionPerdue = etat(p);
+    // HA renvoie `hass` à chaque changement d'état : toujours une seule écoute.
+    p.el.hass = { ...p.el.hass };
+    p.el.hass = { ...p.el.hass };
+    result.ecoutesReady = (cx.ecoutes.ready || []).length;
+    coupee = false;
+    cx.emettre('ready');
+    await attendre();
+    result.connexionRetablie = etat(p);
+    // Connexion rétablie alors que l'écran est à jour : rien n'est relu.
+    cx.emettre('ready');
+    await attendre();
+    result.retablieSansErreur = etat(p);
+    // Panneau retiré de la page : plus d'écoute ; remis : écoute reprise.
+    p.el.disconnectedCallback();
+    result.ecoutesApresRetrait = (cx.ecoutes.ready || []).length;
+    p.el.connectedCallback();
+    result.ecoutesApresRetour = (cx.ecoutes.ready || []).length;
+    p.el.disconnectedCallback();
+  }
 
   if (donnees.mois) {
     const mois = await ouvrir(repondre(donnees.jour, donnees.mois));
@@ -268,6 +315,7 @@ const repondre = (jour, mois) => (msg) => (msg.type === 'energy_cost/month' ? mo
       const file = ecritures[msg.type];
       const r = Array.isArray(file) ? file.shift() : file;
       if (r && r.exception) throw { code: 'unknown_error', message: r.exception };
+      if (r && r.perdue) throw PERDUE;
       if (r && r.retenue) return new Promise((ok) => retenues.push(() => ok(r.retenue)));
       return r;
     }, { admin: !!sc.admin, narrow: !!sc.narrow });

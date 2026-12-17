@@ -208,6 +208,8 @@ SCENARIOS_ECRITURE = [
      "ecritures": {"energy_cost/deplacer": {"erreur": {"champ": None, "message": MSG_INTROUVABLE}}}},
     {"nom": "ecrException", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
      "ecritures": {"energy_cost/deplacer": {"exception": "Connection lost"}}},
+    {"nom": "ecrConnexionPerdue", "donnees": "ecr", "admin": True, "etapes": DEPOSER_NUC_INFO,
+     "ecritures": {"energy_cost/deplacer": {"perdue": True}}},
     {"nom": "ecrSuivreMasquer", "donnees": "ecr", "admin": True, "etapes": [
         ["clic", "suivre", "sensor.shelly_plug_10_energy"],
         ["clic", "masquer", "sensor.shelly_plug_10_energy"],
@@ -488,6 +490,41 @@ def test_navigation_jour_precedent(rendu):
 
 def test_erreur_lisible(rendu):
     assert "Données indisponibles" in _texte(rendu["erreur"]["html"])
+
+
+MSG_CONNEXION = "connexion à Home Assistant perdue"
+
+
+def test_connexion_perdue_lisible(rendu):
+    """Lecture rejetée par une connexion coupée : phrase française, pas « [object Object] »."""
+    texte = _texte(rendu["connexionPerdue"]["html"])
+    assert f"Données indisponibles : {MSG_CONNEXION}" in texte
+    assert "[object Object]" not in texte
+
+
+def test_connexion_retablie_relit_l_ecran(rendu):
+    """Au retour de la connexion, l'écran en erreur se relit seul."""
+    r = rendu["connexionRetablie"]
+    assert "Données indisponibles" not in _texte(r["html"])
+    assert "Ryzen" in _texte(r["html"])
+    jours = [c for c in r["calls"] if c["type"] == "energy_cost/day"]
+    assert len(jours) == 2
+
+
+def test_connexion_retablie_sans_erreur_ne_relit_pas(rendu):
+    avant = len(rendu["connexionRetablie"]["calls"])
+    assert len(rendu["retablieSansErreur"]["calls"]) == avant
+
+
+def test_une_seule_ecoute_de_la_connexion(rendu):
+    """`hass` renvoyé à chaque changement d'état : une seule écoute ; retirée avec le panneau."""
+    assert rendu["ecoutesReady"] == 1
+    assert rendu["ecoutesApresRetrait"] == 0
+    assert rendu["ecoutesApresRetour"] == 1
+
+
+def test_ecriture_connexion_perdue_lisible(rendu):
+    assert _alerte(rendu["ecrConnexionPerdue"]["html"]) == f"L'enregistrement a échoué : {MSG_CONNEXION}"
 
 
 # --- Écran Mois ----------------------------------------------------------------
